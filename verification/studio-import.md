@@ -27,6 +27,6 @@ The installed coastal CLI result matched the SDK result, including mission SHA-2
 
 STK 13 compatibility still needs a representative vendor-authored unprotected VDF and its matching native scenario folder. The vendor’s volcano-observation starter VDF requires an authenticated download. [Ansys starter scenario](https://help.agi.com/stk/Content/training/SMAD_SatOrbitDesign.htm)
 
-The CI configuration exercises the installed browser on Windows, macOS and Linux. A remote CI run, native launcher acceptance on macOS and Linux, external engineer acceptance, and owner release approval remain open.
+The original workflow targeted installed browser tests on Windows, macOS and Linux. See the [release guide](../docs/RELEASE.md) for current CI coverage. At the time of this review, a remote CI run, native launcher acceptance on macOS and Linux, external engineer acceptance, and owner release approval remain open.
 
 The generated Windows command launcher started the installed interpreter and served the format 2 example on its own loopback URL. The local browser and API health checks used the installed files. The companion website records the two vendor comparisons and the outstanding release checks. Its six-page build, links on the three affected pages and both evidence downloads passed after this update. [Studio evidence](https://theatryx.io/studio/)

@@ -11,7 +11,9 @@ python tests/smoke_dist.py dist/theatryx-0.0.2.dev0.tar.gz
 
 The build produces a source distribution and builds the wheel from it. Inspect both inventories and third-party notices. Each smoke test installs outside the checkout, exercises the CLI and reproduces the sampled verdict. For an offline test supply `--wheelhouse PATH`. Install the Studio extra from the wheel in another clean environment and run `python tests/studio_browser.py --python PATH_TO_INSTALLED_PYTHON` with Playwright and Chromium available to the test harness.
 
-The CI configuration targets Python 3.11–3.14 on Windows, macOS and Linux, with installed browser automation on Python 3.12. Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. This preview includes verification CI only. No publishing workflow is included. Publication requires separate owner approval. A development source preview has no separate PyPI release.
+Verify Core runs one Ubuntu job on Python 3.12 for pull requests that change code, tests, dependencies, packaging or the workflow, and on manual requests. It installs Core with Studio, runs Ruff lint and executes pytest. Pushes and documentation-only pull requests skip CI. Keep browser checks, type checking, formatting and distribution review local. Record cross-platform results separately.
+
+Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. This preview includes verification CI only. No publishing workflow is included. Publication requires separate owner approval. A development source preview has no separate PyPI release.
 
 ## Published baseline
 
