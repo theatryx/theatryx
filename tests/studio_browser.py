@@ -344,7 +344,7 @@ def main():
                 expect(group.locator(".tree-row")).to_have_count(8)
                 assert not errors, errors
                 # Fixed provider responses exercise the real service with network access disabled.
-                fixture = Path(__file__).parent / "fixtures/catalog-landsat.json"
+                fixture = Path(__file__).parent / "fixtures/catalog-synthetic.json"
                 with closing(sqlite3.connect(Path(folder) / "catalog.sqlite3")) as db, db:
                     db.execute(
                         "CREATE TABLE IF NOT EXISTS responses(url TEXT PRIMARY KEY, stamp REAL, data TEXT)"
@@ -358,19 +358,19 @@ def main():
                     )
                 button("＋ Platform").click()
                 page.get_by_role("button", name="Add from catalog").click()
-                page.get_by_label("Search term").fill("LANDSAT")
+                page.get_by_label("Search term").fill("MOCKSAT")
                 button("Search").click()
                 expect(page.locator("#catalog-rows")).to_contain_text("Scenario minus epoch")
-                page.get_by_role("checkbox", name="LANDSAT 8").check()
+                page.get_by_role("checkbox", name="MOCKSAT 7").check()
                 button("Find instruments").click()
                 button("Show mission instruments").click()
-                page.get_by_role("checkbox", name="Operational Land Imager").check()
+                page.get_by_role("checkbox", name="Synthetic Test Camera").check()
                 button("Use selected instruments").click()
                 save_form("Apply selection")
-                expect(page.locator("#details")).to_contain_text("39084")
+                expect(page.locator("#details")).to_contain_text("90007")
                 expect(page.locator("#details")).to_contain_text("Scenario minus epoch")
                 page.get_by_role("button", name="Imported objects").click()
-                page.get_by_text("Operational Land Imager · Sensor", exact=False).first.click()
+                page.get_by_text("Synthetic Test Camera · Sensor", exact=False).first.click()
                 button("Define native sensor").click()
                 page.get_by_label("Field of view half-angle (°)").fill("10")
                 page.get_by_label("Tilt from radial nadir (°)").fill("0")

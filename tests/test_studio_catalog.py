@@ -15,7 +15,7 @@ from theatryx.studio import catalog as module
 from theatryx.studio.gp import GPOrbit
 from theatryx.studio.models import Scenario
 
-FIXTURE = Path(__file__).parent / "fixtures" / "catalog-landsat.json"
+FIXTURE = Path(__file__).parent / "fixtures" / "catalog-synthetic.json"
 RECORDS = json.loads(FIXTURE.read_text())
 ROW = next(iter(RECORDS.values()))[0]
 STAMP = "2025-01-01T00:00:00Z"
@@ -86,27 +86,27 @@ def test_cache_and_catalog_workflow(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(module, "download", fake)
     catalog = Catalog(tmp_path)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        previews = list(pool.map(lambda _: catalog.search("NAME", "landsat"), range(3)))
+        previews = list(pool.map(lambda _: catalog.search("NAME", "mocksat"), range(3)))
     assert len(calls) == 1
-    assert catalog.missions("Landsat 8") == [{"id": 547, "name": "Landsat 8", "exact": True}]
-    inst = catalog.instrument(547, 897)
+    assert catalog.missions("Mocksat 7") == [{"id": 90547, "name": "Mocksat 7", "exact": True}]
+    inst = catalog.instrument(90547, 90897)
     choice = Selection.model_validate(
         {"orbit": previews[0]["rows"][0]["orbit"], "instruments": [inst.model_dump()]}
     )
     merged = apply_catalog(example(), [choice], "Resource")
-    assert merged.satellites["norad_39084"].constellation == "Resource"
-    sid = "norad_39084_ceos_897"
-    assert sid not in merged.sensors and merged.sources[sid].parent == "norad_39084"
-    assert merged.sources[sid].fields["swath_width_description"] == "185 km"
-    assert catalog.search("NAME", "landsat", merged)["rows"][0]["matches"] == ["norad_39084"]
+    assert merged.satellites["norad_90007"].constellation == "Resource"
+    sid = "norad_90007_ceos_90897"
+    assert sid not in merged.sensors and merged.sources[sid].parent == "norad_90007"
+    assert merged.sources[sid].fields["swath_width_description"] == "123.45 km"
+    assert catalog.search("NAME", "mocksat", merged)["rows"][0]["matches"] == ["norad_90007"]
     data = merged.model_dump()
-    data["sensors"][sid] = data["sensors"]["camera"] | {"platform": "norad_39084"}
+    data["sensors"][sid] = data["sensors"]["camera"] | {"platform": "norad_90007"}
     data["analyses"]["opportunities"]["sensors"].append(sid)
     ready = Scenario.model_validate(data)
     refresh = choice.model_copy(update={"orbit": gp(MEAN_ANOMALY=11), "action": "refresh"})
     updated = apply_catalog(ready, [refresh])
     assert updated.sensors == ready.sensors and updated.analyses == ready.analyses
-    assert updated.satellites["norad_39084"].orbit == refresh.orbit
+    assert updated.satellites["norad_90007"].orbit == refresh.orbit
     assert apply_catalog(updated, [choice]) == updated
     path = tmp_path / "base.yaml"
     path.write_text(scenario_yaml(ready), encoding="utf-8")
@@ -129,7 +129,15 @@ def test_cache_and_catalog_workflow(tmp_path, monkeypatch, capsys):
         )
         == 0
     )
-    assert read_scenario(output.read_bytes()) == updated
+    saved = read_scenario(output.read_bytes())
+    assert saved == updated
+    assert saved.satellites["norad_90007"].orbit.source == "CelesTrak GP"
+    source = saved.sources[sid]
+    assert source.fields["retrieved"] == inst.retrieved
+    assert source.fields["edition"] == inst.edition
+    assert "CEOS MIM Database" in source.notes[0]
+    assert "https://creativecommons.org/licenses/by/4.0/" in source.notes[0]
+    assert "selected" in source.notes[0]
     with sqlite3.connect(catalog.db) as db:
         db.execute("UPDATE responses SET stamp=0")
 
@@ -137,7 +145,7 @@ def test_cache_and_catalog_workflow(tmp_path, monkeypatch, capsys):
         raise OSError("offline")
 
     monkeypatch.setattr(module, "download", offline)
-    assert catalog.search("NAME", "landsat")["status"] == "offline copy"
+    assert catalog.search("NAME", "mocksat")["status"] == "offline copy"
     with pytest.raises(ValueError, match="unavailable"):
         catalog.search("CATNR", "1")
 
@@ -147,7 +155,7 @@ def test_collision_ambiguity_capacity_atomicity():
     choice = Selection(orbit=gp())
     inserted = apply_catalog(s, [choice])
     data = inserted.model_dump()
-    data["satellites"]["twin"] = data["satellites"]["norad_39084"]
+    data["satellites"]["twin"] = data["satellites"]["norad_90007"]
     ambiguous = Scenario.model_validate(data)
     with pytest.raises(ValueError, match="Choose the existing"):
         apply_catalog(ambiguous, [choice])
@@ -193,7 +201,7 @@ def test_multiple_missions_and_unavailable_instruments(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="unavailable"):
         catalog.instruments(1)
     imported = apply_catalog(example(), [Selection(orbit=gp())])
-    assert imported.satellites["norad_39084"].orbit == gp()
+    assert imported.satellites["norad_90007"].orbit == gp()
 
 
 def test_satnogs_timeout_fallback(tmp_path, monkeypatch):
@@ -220,7 +228,22 @@ def test_satnogs_timeout_fallback(tmp_path, monkeypatch):
         assert orbit["source"] == "SatNOGS DB TLE"
         assert orbit["record"]["TLE_LINE1"] == item["tle1"]
         updated = apply_catalog(example(), [Selection.model_validate({"orbit": orbit})])
-        assert updated.satellites["norad_5"].orbit.elements.NORAD_CAT_ID == 5
+        saved = read_scenario(scenario_yaml(updated).encode())
+        assert saved == updated
+        imported = saved.satellites["norad_5"].orbit
+        assert imported.elements.NORAD_CAT_ID == 5
+        assert imported.retrieved == orbit["retrieved"]
+        assert imported.query.startswith(module.SATNOGS)
+        credit = imported.record["ATTRIBUTION"]
+        assert "Libre Space Foundation" in credit and "converted" in credit
+        assert "https://creativecommons.org/licenses/by-sa/4.0/" in credit
+        legacy_data = updated.model_dump()
+        legacy_data["satellites"]["norad_5"]["orbit"]["record"]["ATTRIBUTION"] = "SatNOGS DB"
+        legacy = scenario_yaml(Scenario.model_validate(legacy_data))
+        assert (
+            read_scenario(legacy.encode()).satellites["norad_5"].orbit.record["ATTRIBUTION"]
+            == "SatNOGS DB"
+        )
     assert not catalog.search("NAME", "other")["rows"]
     assert calls.count(module.SATNOGS) == 1
     with pytest.raises(ValueError, match="group|CelesTrak"):

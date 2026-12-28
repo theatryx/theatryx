@@ -22,7 +22,11 @@ from .models import MAX_SCENE_SATELLITES, TLE, Scenario, SourceObject
 CEOS = "https://ceos-capabilities.org/api/"
 GP = "https://celestrak.org/NORAD/elements/gp.php?"
 SATNOGS = "https://db.satnogs.org/api/tle/?format=json"
-ATTRIBUTION = "CEOS MIM Database, https://database.eohandbook.com (CC BY 4.0)"
+ATTRIBUTION = (
+    "CEOS MIM Database, https://database.eohandbook.com "
+    "(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). "
+    "Studio saved selected instrument properties as text."
+)
 MAX_DOWNLOAD = 48 * 1024**2
 
 
@@ -44,7 +48,11 @@ def satnogs_record(row: dict[str, Any]) -> dict[str, Any]:
         TLE_LINE2=tle.line2,
         TLE_SOURCE=row.get("tle_source"),
         SATNOGS_UPDATED=row.get("updated"),
-        ATTRIBUTION="TLE via SatNOGS DB, Libre Space Foundation (CC BY-SA 4.0); converted to GP fields",
+        ATTRIBUTION=(
+            "TLE via SatNOGS DB, Libre Space Foundation "
+            "(CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/). "
+            "Studio converted TLE data to GP fields."
+        ),
     )
     return record
 
