@@ -42,7 +42,7 @@ class _MissionLoader(yaml.SafeLoader):
     yaml_implicit_resolvers = {}
     depth = 0
 
-    def compose_node(self, parent: Node | None, index: Any) -> Node | None:
+    def compose_node(self, parent: Node | None, index: Any) -> Node:
         # The upstream stub omits the return type for Parser.peek_event.
         peek: Callable[[], Event | None] = self.peek_event
         event = peek()
@@ -54,7 +54,10 @@ class _MissionLoader(yaml.SafeLoader):
             raise ValueError("YAML nesting exceeds 64 levels")
         self.depth += 1
         try:
-            return super().compose_node(parent, index)
+            node = super().compose_node(parent, index)
+            if node is None:
+                raise ValueError("Expected a YAML node")
+            return node
         finally:
             self.depth -= 1
 
