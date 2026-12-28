@@ -1,0 +1,7 @@
+# Keep the bytes of scripts and downloadable studies stable across native checkouts.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.zip binary
+*.woff binary
+*.woff2 binary

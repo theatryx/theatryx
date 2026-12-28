@@ -1,0 +1,8 @@
+# Runtime constraints for the verified CPython 3.12.10 Windows reference study.
+# Use the wheel/sdist from the reviewed revision with pip install -c.
+annotated-types==0.8.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+PyYAML==6.0.4
+typing-extensions==4.16.0
+typing-inspection==0.4.5

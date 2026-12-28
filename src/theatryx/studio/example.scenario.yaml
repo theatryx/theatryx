@@ -1,0 +1,29 @@
+scenario_version: "2"
+model_version: "1"
+name: Coastal observation study
+interval: {start: "2025-01-01T00:00:00Z", end: "2025-01-01T03:00:00Z"}
+facilities:
+  coast:
+    name: Atlantic field station
+    location: {frame: "EPSG:4979", latitude_deg: 32, longitude_deg: -62, ellipsoid_height_m: 0}
+    minimum_elevation_deg: 5
+satellites:
+  surveyor:
+    name: Surveyor 1
+    orbit: {frame: GCRS, epoch: "2025-01-01T00:00:00Z", semimajor_axis_km: 6978.137, eccentricity: 0, inclination_deg: 52, ascending_node_deg: 15, argument_of_periapsis_deg: 0, mean_anomaly_deg: 30}
+sensors:
+  camera:
+    name: Survey camera
+    platform: surveyor
+    mount: {mode: tracking, half_angle_deg: 15, tilt_deg: 0, bearing_deg: 0, steering_limit_deg: 60}
+  telescope:
+    name: Station telescope
+    platform: coast
+    mount: {mode: tracking, half_angle_deg: 10, tilt_deg: 0, bearing_deg: 0, steering_limit_deg: 85}
+analyses:
+  opportunities:
+    name: Coastal observation opportunities
+    sensors: [camera, telescope]
+    targets: [coast, surveyor]
+    settings: {sample_step_s: 60, search_step_s: 20, tolerance_s: 0.1}
+

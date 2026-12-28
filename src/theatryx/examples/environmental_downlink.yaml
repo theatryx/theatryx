@@ -1,0 +1,28 @@
+# Synthetic geometric checkpoints for a civilian environmental-monitoring downlink.
+schema_version: "1"
+id: environmental_downlink
+description: Check three synthetic spacecraft positions against a station elevation mask.
+inputs:
+  station:
+    frame: EPSG:4979
+    latitude_deg: 0
+    longitude_deg: 0
+    ellipsoid_height_m: 0
+  track:
+    frame: EPSG:4978
+    position_unit: m
+    time_system: UTC
+    samples:
+      - {time: "2026-01-01T00:00:00Z", x: 6378137, y: 500000, z: 0}
+      - {time: "2026-01-01T00:05:00Z", x: 6878137, y: 500000, z: 0}
+      - {time: "2026-01-01T00:07:00Z", x: 6878137, y: 0, z: 0}
+steps:
+  summary:
+    package: visibility.summary
+    version: "0.0.1"
+    inputs: {visibility: steps.elevation}
+  elevation:
+    package: geometry.visibility
+    version: "0.0.1"
+    inputs: {station: inputs.station, track: inputs.track}
+    parameters: {minimum_elevation_deg: 10}

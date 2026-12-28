@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Theatryx Studio</title>
+    <link rel="stylesheet" href="/cesium/Widgets/widgets.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/" id="brand"
+        ><i aria-hidden="true"></i>Theatryx <span>Studio</span></a
+      ><span class="divider"></span
+      ><button class="breadcrumb" id="home">Scenario library</button>
+      <div class="grow"></div>
+      <span id="save-state" role="status"></span>
+      <div id="file-actions" hidden>
+        <button id="file-menu" aria-haspopup="dialog">File ▾</button>
+        <button class="primary" id="save">Save</button>
+      </div>
+    </header>
+    <main id="library" class="library">
+      <div class="library-title">
+        <div>
+          <h1>Scenario library</h1>
+          <p>Create, open, and run your local observation studies.</p>
+        </div>
+        <button class="primary" id="new">＋ New scenario</button>
+      </div>
+      <div class="feature">
+        <div class="feature-copy">
+          <span class="eyebrow">Example scenario</span>
+          <h2>Coastal observation study</h2>
+          <p>
+            Explore the view between an Atlantic field station and an orbiting
+            survey satellite.
+          </p>
+          <button id="example">
+            Open example <span aria-hidden="true">↗</span>
+          </button>
+        </div>
+        <div class="earth-art" aria-hidden="true">
+          <div class="earth"></div>
+          <div class="orbit"></div>
+        </div>
+      </div>
+      <section class="saved">
+        <div class="section-head">
+          <h2>Saved scenarios</h2>
+          <div>
+            <button id="drafts" hidden>Recover draft</button>
+            <button id="saved-runs">Saved runs</button>
+            <button id="import-stk">Import STK</button>
+            <button id="import">Import file</button>
+          </div>
+        </div>
+        <div id="saved-list"></div>
+      </section>
+    </main>
+    <main id="editor" hidden>
+      <div class="scenario-bar">
+        <div>
+          <span class="eyebrow">Scenario</span>
+          <h1 id="scenario-title"></h1>
+        </div>
+        <button id="scenario-edit">Scenario settings</button>
+      </div>
+      <div class="workspace">
+        <aside class="tree-pane">
+          <div class="pane-title"><h2>Explorer</h2></div>
+          <div id="tree"></div>
+          <div class="tree-actions">
+            <button id="add-platform">＋ Platform</button
+            ><button id="add-analysis">＋ Analysis</button>
+          </div>
+        </aside>
+        <section class="viewport" aria-label="Scenario view">
+          <div class="map-head">
+            <div class="view-name"><i></i> Earth view</div>
+            <div class="segmented" aria-label="View mode">
+              <button id="view2" aria-pressed="true">2D map</button
+              ><button id="view3" aria-pressed="false">3D globe</button>
+            </div>
+          </div>
+          <div id="map-area">
+            <canvas
+              id="map2"
+              aria-label="World map. Facilities can also be placed using coordinates in the facility editor."
+            ></canvas>
+            <div id="map3" hidden></div>
+            <span id="map-status" role="status"></span
+            ><button id="place" hidden>Cancel placement</button>
+            <div class="zoom">
+              <button id="zoom-in" aria-label="Zoom in">+</button
+              ><button id="zoom-out" aria-label="Zoom out">−</button
+              ><button id="fit" aria-label="Reset view">⌖</button>
+            </div>
+            <span class="credit">Natural Earth</span>
+          </div>
+          <div class="playback">
+            <button id="play" aria-label="Play scenario">▶</button>
+            <div>
+              <label for="time"
+                >Scenario time <output id="clock"></output></label
+              ><input
+                id="time"
+                type="range"
+                min="0"
+                max="1000"
+                value="0"
+                step="1"
+              />
+            </div>
+          </div>
+        </section>
+        <aside class="inspector">
+          <div class="pane-title"><h2>Inspector</h2></div>
+          <div id="details"></div>
+        </aside>
+      </div>
+      <section id="results" hidden></section>
+    </main>
+    <div id="notice" role="status" hidden></div>
+    <dialog id="dialog">
+      <form id="form">
+        <div class="dialog-title">
+          <h2 id="dialog-heading"></h2>
+          <button type="button" id="close" aria-label="Close dialog">×</button>
+        </div>
+        <div id="fields"></div>
+        <p id="form-error" role="alert"></p>
+        <footer>
+          <button type="button" id="cancel">Cancel</button
+          ><button type="submit" class="primary" id="submit">Apply</button>
+        </footer>
+      </form>
+    </dialog>
+    <input id="upload" type="file" accept=".yaml,.yml,.json" hidden />
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

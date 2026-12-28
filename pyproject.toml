@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "theatryx"
+version = "0.0.2.dev0"
+description = "Local execution of reproducible mission engineering studies"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
+requires-python = ">=3.11"
+authors = [{name = "Theatryx contributors"}]
+dependencies = ["pydantic>=2.8,<3", "PyYAML>=6.0.2,<7"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Repository = "https://github.com/theatryx/theatryx"
+
+[project.scripts]
+theatryx = "theatryx.cli:main"
+
+[project.optional-dependencies]
+studio = ["astropy>=6.1,<8", "astropy-iers-data==0.2026.12.14.0.39.43", "numpy>=1.26,<3", "pyerfa>=2.0.1.5,<3", "sgp4==2.25"]
+dev = ["build>=1.2", "pytest>=8", "ruff>=0.9", "mypy>=1.13", "types-PyYAML", "twine>=6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+theatryx = ["examples/*.yaml", "py.typed"]
+"theatryx.studio" = ["*.yaml", "web/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","B","UP"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/theatryx"]
+
+# These scientific distributions do not ship PEP 561 type information.
+[[tool.mypy.overrides]]
+module = ["astropy", "astropy.*", "erfa", "sgp4", "sgp4.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
