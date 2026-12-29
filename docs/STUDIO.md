@@ -20,10 +20,10 @@ Run again without reselecting the analysis. **Compare** reports the coverage gai
 
 ## Navigate the workspace
 
-- **Windows & Gaps** shows a timeline with a sortable event table. Filter by pair or target. Choose a UTC entry to pause playback and inspect the geometry. A gap describes the union of opportunities for a target.
-- **Map & Playback** gives the viewport more space. **Overview** shows coverage at the current playback time. **Geometry** shows sampled constraints and signed margins. A sample is a point in time, and event boundaries depend on the search model.
-- **Compare** gives more space to differences. A pinned rerun computes the comparison automatically. Switch tabs at any time. Outdated results stay labeled, and their event links are disabled until the inputs match.
-- Drag a divider or focus it and use the arrow keys. **Expand** uses the workspace for results and **Restore** brings back the map. Panel sizes and layout are stored locally per library, separately from scenarios. **Reset layout** restores defaults.
+- **Windows** and **Gaps** each show a timeline with a sortable event table. Filter by pair or target. Choose a UTC entry to pause playback and inspect the geometry. A gap describes the union of opportunities for a target.
+- Use **View** to hide Explorer or Properties independently and give the map more space. **Overview** shows coverage at the current playback time. **Geometry** shows sampled constraints and signed margins. A sample is a point in time, and event boundaries depend on the search model.
+- **Compare** shows differences between runs. A pinned rerun computes the comparison automatically. Switch tabs at any time. Outdated results stay labeled, and their event links are disabled until the inputs match.
+- Drag a divider or focus it and use the arrow keys. **Expand** uses the workspace for results and **Restore** brings back the map. Panel sizes and visibility are stored locally per library. **View → Reset layout** restores both panels and their original sizes without changing the results tab. **Set up mission** and **Mission Results** are available beside Planner and Variants.
 
 ## Unreleased Studio workflows
 

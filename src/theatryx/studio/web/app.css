@@ -781,7 +781,7 @@ button.link {
 /* Keep navigation visible alongside both the map and results. */
 @media (min-width: 1051px) {
   #editor:not(.full) {
-    grid-template-columns: var(--left,282px) 6px minmax(0,1fr) 6px var(--right,325px);
+    grid-template-columns: var(--left,282px) var(--left-gap,6px) minmax(0,1fr) var(--right-gap,6px) var(--right,325px);
   }
   #editor:not(.full) .workspace { display: contents; }
   #editor:not(.full) .scenario-bar, #preflight { grid-column: 1/-1; }
@@ -800,7 +800,7 @@ button.link {
   background: #f9fbf9;
 }
 .tree-pane .pane-title { gap: 4px; flex-wrap: wrap; }
-#editor #mission-view { font-size: 12px; padding: 3px 6px; }
+
 .object-views, .object-tools { display: flex; align-items: center; }
 .object-views { gap: 2px; margin-bottom: 7px; }
 #editor .object-views button { flex: auto; padding: 5px 1px; font-size: 12px; }
@@ -863,3 +863,26 @@ button.link {
 #editor #tree .fold + .tree-row { padding-left: 1px; }
 #tree [data-branch^="pairs:"] { margin-left: 10px; }
 #editor #tree-include { width: 100%; margin-block: 5px; }
+
+.engineering-tools { display:flex; gap:6px; flex-wrap:wrap; border-inline:1px solid var(--line); padding-inline:9px; }
+#editor #mission-view { font-size: inherit; padding: 5px 9px; }
+#view-options {
+  inset: auto;
+  position: fixed;
+  margin: 0;
+  padding: 6px;
+  width: 185px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 5px 20px #16392726;
+  color: var(--ink);
+}
+#view-options label { display:flex; align-items:center; padding:8px; gap:7px; cursor:pointer; }
+#view-options label:hover { background:var(--paper); }
+#view-options input { accent-color:var(--green); }
+#reset-layout { width:100%; margin-top:5px; }
+.hide-explorer :is(.tree-pane,#left-split), .hide-properties :is(.inspector,#right-split) {display:none;}
+@media (min-width:1051px) {
+  #editor.hide-explorer { --left:0px !important; --left-gap:0px; }
+  #editor.hide-properties { --right:0px !important; --right-gap:0px; }
+}

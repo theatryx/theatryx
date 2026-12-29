@@ -66,6 +66,38 @@ def main():
                 return r.value.json()["report"]
 
             open_study("Ground network")
+            expect(page.locator("#layout")).to_have_count(0)
+            expect(page.locator("#reset-layout")).to_be_hidden()
+            controls = ["explorer", "properties"]
+            initial_width = page.locator("#map-area").bounding_box()["width"]
+            with page.expect_response("**/api/workspace") as resized:
+                page.locator("#left-split").press("ArrowRight")
+            assert resized.value.ok
+            width = page.locator("#left-split").get_attribute("aria-valuenow")
+            page.locator("#view-button").click()
+            for control in controls:
+                with page.expect_response("**/api/workspace") as saved:
+                    page.locator("#show-" + control).uncheck()
+                assert saved.value.ok
+            expect(page.locator(".tree-pane")).to_be_hidden()
+            expect(page.locator(".inspector")).to_be_hidden()
+            assert page.locator("#map-area").bounding_box()["width"] > initial_width + 200
+            page.screenshot(path="build/view-menu.png")
+            page.keyboard.press("Escape")
+            page.locator("#configure").click()
+            expect(page.locator("#dialog-heading")).to_contain_text("Edit analysis")
+            page.locator("#cancel").click()
+            open_study("Ground network")
+            expect(page.locator(".tree-pane")).to_be_hidden()
+            expect(page.locator(".inspector")).to_be_hidden()
+            page.locator("#view-button").click()
+            page.locator("#show-explorer").check()
+            expect(page.locator("#left-split")).to_have_attribute("aria-valuenow", width)
+            expect(page.locator(".inspector")).to_be_hidden()
+            page.locator("#reset-layout").click()
+            expect(page.locator(".tree-pane")).to_be_visible()
+            expect(page.locator(".inspector")).to_be_visible()
+            expect(page.locator("#left-split")).to_have_attribute("aria-valuenow", "282")
             tree = page.locator("#tree")
 
             def row(key):

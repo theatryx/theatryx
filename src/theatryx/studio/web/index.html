@@ -55,21 +55,25 @@
         <select id="active-analysis"></select>
         <button id="guide" hidden>Study guide</button><button id="configure">Configure</button>
         <button class="primary" id="run">Run analysis</button>
-        <button id="mission-open">Mission</button><button id="planner">Planner</button><button id="variants">Variants</button>
         <span id="run-state" role="status"></span>
         <div class="grow"></div>
-        <label for="layout">Workspace</label>
-        <select id="layout">
-          <option value="events">Windows &amp; Gaps</option>
-          <option value="compare">Compare</option>
-          <option value="map">Map &amp; Playback</option>
-        </select>
-        <button id="reset-layout">Reset layout</button>
+        <div class="engineering-tools" role="group" aria-label="Engineering">
+          <button id="mission-open">Set up mission</button>
+          <button id="planner">Planner</button>
+          <button id="variants">Variants</button>
+          <button id="mission-view">Mission Results</button>
+        </div>
+        <button id="view-button" popovertarget="view-options">View ▾</button>
+        <div id="view-options" popover aria-label="Panel visibility">
+          <label><input type="checkbox" id="show-explorer" checked> Explorer</label>
+          <label><input type="checkbox" id="show-properties" checked> Properties</label>
+          <button id="reset-layout">Reset layout</button>
+        </div>
       </div>
       <details id="preflight"><summary>Analysis setup</summary></details>
       <div class="workspace">
         <aside class="tree-pane" aria-label="Scenario Explorer">
-          <div class="pane-title"><h2>Explorer</h2><button id="mission-view">Mission Results</button></div>
+          <div class="pane-title"><h2>Scenario Explorer</h2></div>
           <div class="object-views" role="group" aria-label="Explorer views">
             <button id="tree-all">All</button>
             <button id="tree-sensors">Sensors</button>

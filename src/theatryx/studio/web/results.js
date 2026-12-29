@@ -48,7 +48,6 @@ export function resultPanel(api, safe, download, inspect, open) {
   let report, id, saved, savedName, stale, baseline, diff, comparisonError, failure, generation = 0;
   let view, now, filters, sorts, pages;
   const pageSize = 100;
-  const layoutView = () => ({events:"Windows", compare:"Compare", map:"Overview"})[$("layout").value];
 
   function choose(name) {
     view = name;
@@ -288,7 +287,6 @@ export function resultPanel(api, safe, download, inspect, open) {
 
   return {
     reset, clock,
-    layout() { choose(layoutView()); },
     failed(message) { failure = message; render(); },
     markStale(value) { stale = value; failure = null; render(); },
     show(snapshot, key, name, outdated) {
@@ -298,7 +296,7 @@ export function resultPanel(api, safe, download, inspect, open) {
       savedName = name;
       stale = outdated;
       failure = null;
-      view = baseline && id !== baseline.id && $("layout").value !== "map" ? "Compare" : layoutView();
+      view = baseline && id !== baseline.id ? "Compare" : "Windows";
       if (view === "Compare" && !baseline) view = "Overview";
       body.scrollTop = 0;
       compare();

@@ -40,6 +40,8 @@ class Workspace(BaseModel):
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     layout: Literal["events", "compare", "map"]
+    explorer: bool | None = None
+    properties: bool | None = None
     events: tuple[int, int, float] | None = None
     compare: tuple[int, int, float] | None = None
     map: tuple[int, int, float] | None = None

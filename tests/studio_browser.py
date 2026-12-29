@@ -197,7 +197,7 @@ def main():
                 expect(page.locator("#results")).to_contain_text("624.453124")
                 expect(page.locator("#results")).to_contain_text("20 deg")
                 expect(page.locator("#results")).to_contain_text("Station telescope")
-                page.locator("#layout").select_option("compare")
+                expect(button("Compare")).to_have_attribute("aria-pressed", "true")
                 shot("compare")
                 button("Windows").click()
                 page.locator("#result-filter").select_option(index=1)
@@ -209,9 +209,12 @@ def main():
                 button("Restore").click()
                 for width, height in [(1366, 768), (1920, 1080)]:
                     page.set_viewport_size({"width": width, "height": height})
-                    for layout in ["events", "map", "compare"]:
-                        page.locator("#layout").select_option(layout)
-                        for control in ["#run", "#layout", "#play", "#result-tabs"]:
+                    for side in ["explorer", "properties", "explorer", "properties"]:
+                        page.locator("#view-button").click()
+                        page.locator("#show-" + side).click()
+                        page.keyboard.press("Escape")
+                        expect(button("Windows")).to_have_attribute("aria-pressed", "true")
+                        for control in ["#run", "#view-button", "#play", "#result-tabs"]:
                             bounds = page.locator(control).bounding_box()
                             assert bounds and bounds["y"] + bounds["height"] <= height
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -221,7 +224,9 @@ def main():
                 expect(page.locator("#results")).to_contain_text("Limiting constraint")
                 button("Run history").click()
                 expect(page.locator("#results")).to_contain_text("Original 5°")
+                page.locator("#view-button").click()
                 button("Reset layout").click()
+                expect(button("Run history")).to_have_attribute("aria-pressed", "true")
                 button("Scenario library").click()
                 save_form("Discard changes")
                 page.set_viewport_size({"width": 1440, "height": 930})

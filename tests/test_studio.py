@@ -105,6 +105,9 @@ def test_http_contract(tmp_path, source):
         with pytest.raises(urllib.error.HTTPError):
             post("workspace", {"layout": "bogus", "events": [23, 4, 5]})
         assert Library(tmp_path).workspace() == layout
+        updated = {**layout, "explorer": False, "properties": True}
+        assert post("workspace", updated) == {"saved": True}
+        assert Library(tmp_path).workspace() == updated
         saved = post("save", {"scenario": s})
         with urllib.request.urlopen(origin + "/api/document/" + saved["id"]) as r:
             assert json.load(r)["scenario"] == s

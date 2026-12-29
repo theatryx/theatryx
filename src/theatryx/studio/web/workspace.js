@@ -1,26 +1,50 @@
 import { $ } from "./forms.js";
 
 const defaults = { events: [282, 325, 37], compare: [262, 310, 49], map: [262, 290, 24] };
-export function setupWorkspace(onView, api, notify) {
-  const editor = $("editor"), layout = $("layout");
+export function setupWorkspace(api, notify) {
+  const editor = $("editor"), menu = $("view-options");
+  const panels = ["explorer", "properties"];
   let preferences = {}, writes = Promise.resolve(), edited = false;
   api("workspace").then(saved => {
-    if (edited || !Object.hasOwn(defaults, saved.layout)) return;
-    preferences = saved;
-    layout.value = saved.layout;
-    resize();
-  }).catch(() => notify("Could not load workspace settings. Using default sizes."));
+    if (edited) return;
+    // Adopt the last preset's dimensions once, then store one shared arrangement.
+    const mode = Object.hasOwn(defaults, saved.layout) ? saved.layout : "events";
+    preferences = { events: saved[mode] || defaults[mode] };
+    for (const key of panels) preferences[key] = saved[key] !== false;
+    restorePanels();
+  }).catch(() => notify("Could not load panel settings. Using default sizes."));
+
   function save() {
     edited = true;
-    preferences.layout = layout.value;
-    const snapshot = structuredClone(preferences);
+    const snapshot = structuredClone({layout: "events", ...preferences});
     writes = writes.then(() => api("workspace", snapshot))
-      .catch(() => notify("Could not save workspace settings."));
+      .catch(() => notify("Could not save panel settings."));
   }
   function size() {
-    const mode = layout.value, dims = preferences[mode];
-    return Array.isArray(dims) && dims.length === 3 && dims.every(Number.isFinite)
-      ? dims.slice() : defaults[mode].slice();
+    return (preferences.events || defaults.events).slice();
+  }
+  function restorePanels() {
+    for (const key of panels) {
+      const visible = preferences[key] !== false;
+      $("show-" + key).checked = visible;
+      editor.classList.toggle("hide-" + key, !visible);
+    }
+    resize();
+  }
+  function positionMenu() {
+    const rect = $("view-button").getBoundingClientRect();
+    menu.style.top = Math.max(4, Math.min(innerHeight - menu.offsetHeight - 6, rect.bottom + 5)) + "px";
+    menu.style.right = Math.max(6, Math.min(innerWidth - menu.offsetWidth - 6, innerWidth - rect.right)) + "px";
+  }
+  menu.ontoggle = positionMenu;
+  window.addEventListener("resize", positionMenu);
+  for (const key of panels) {
+    $("show-" + key).onchange = event => {
+      preferences[key] = event.target.checked;
+      expand(false);
+      restorePanels();
+      save();
+    };
   }
   const bars = ["left-split", "right-split", "bottom-split"].map($);
   function resize(values = size()) {
@@ -46,7 +70,7 @@ export function setupWorkspace(onView, api, notify) {
         * (vertical ? 1 : 100 / editor.clientHeight);
       resize(values);
       values[index] = Number(bar.getAttribute("aria-valuenow")) * (vertical ? 1 : 100 / editor.clientHeight);
-      preferences[layout.value] = values;
+      preferences.events = values;
     }
     bar.onkeydown = (e) => {
       const keys = vertical ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
@@ -72,11 +96,13 @@ export function setupWorkspace(onView, api, notify) {
     $("expand").setAttribute("aria-pressed", full);
   }
   $("expand").onclick = () => expand(!editor.classList.contains("full"));
-  layout.onchange = () => { expand(false); resize(); save(); onView(layout.value); };
   $("reset-layout").onclick = () => {
     preferences = {};
-    layout.value = "events";
-    layout.onchange();
+    expand(false);
+    restorePanels();
+    save();
+    menu.hidePopover();
+    $("view-button").focus();
   };
   return () => expand(false);
 }

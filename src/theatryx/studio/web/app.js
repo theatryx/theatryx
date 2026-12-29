@@ -55,7 +55,7 @@ const names = {
 const copy = (o) => structuredClone(o);
 let active = null, pending = false, checked = null, checkGeneration = 0, failure = "";
 const panel = resultPanel(api, safe, download, inspectEvent, openSnapshot);
-const restoreWorkspace = setupWorkspace(panel.layout, api, notify);
+const restoreWorkspace = setupWorkspace(api, notify);
 let undoStack = [], redoStack = [], draftId = null, sequence = 0;
 function autosave(value) {
   if (draftId)
@@ -799,6 +799,7 @@ function updateToolbar() {
   $("undo").disabled = pending || !undoStack.length;
   $("redo").disabled = pending || !redoStack.length;
   $("save").disabled = pending;
+  $("show-properties").disabled = pending;
   for (const id of ["add-platform","add-sensor","add-analysis"]) $(id).disabled=pending||running;
   $("configure").disabled = !active || pending;
   const selector = $("active-analysis");
@@ -914,14 +915,18 @@ $("variants").onclick=()=>{
   if(!active)return notify("Create an analysis first.");
   variants(doc,active,api,apply,download);
 };
-$("configure").onclick = () => { restoreWorkspace(); select(active); };
+$("configure").onclick = () => {
+  restoreWorkspace();
+  if ($("editor").classList.contains("hide-properties")) edit("analyses", active);
+  else select(active);
+};
 $("active-analysis").onchange = (e) => select(e.target.value);
 $("undo").onclick = () => historyMove(true);
 $("redo").onclick = () => historyMove(false);
 document.addEventListener("click", (e) => {
   if (!doc) return;
   if (!e.target.closest("#preflight")) $("preflight").open = false;
-  if (!pending || e.target.closest("#properties, #dialog, .viewport, #result-tabs, #result-body, #expand, #reset-layout, #layout, #search")) return;
+  if (!pending || e.target.closest("#properties, #dialog, .viewport, #result-tabs, #result-body, #expand, #view-button, #view-options, #search")) return;
   e.preventDefault();
   e.stopPropagation();
   notify("Apply or revert your changes in Properties first.");

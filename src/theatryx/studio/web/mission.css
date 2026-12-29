@@ -47,5 +47,4 @@
 #mission #mq-chart{max-width:860px}
 #editor .scenario-bar{overflow-x:auto;white-space:nowrap}
 #editor #active-analysis{width:min(16vw,235px);min-width:100px}
-#mission-view{padding:3px 7px;font-size:12px}
 @media(max-width:880px){.m-grid,.m-layout{grid-template-columns:1fr}.m-layout aside{position:static}#m-body{padding:8px}.m-top,#m-tabs{padding:6px}}
