@@ -1,15 +1,28 @@
-# Verify a development distribution
+# Verify the unpublished Core 0.0.2 candidate
 
 Run the [development checks](../CONTRIBUTING.md) in an isolated environment. Use an empty output directory for each candidate. From the checkout run
 
 ```shell
 python -m build
 python -m twine check --strict dist/*
-python tests/smoke_dist.py dist/theatryx-0.0.2.dev0-py3-none-any.whl
-python tests/smoke_dist.py dist/theatryx-0.0.2.dev0.tar.gz
+python tests/smoke_dist.py dist/theatryx-0.0.2-py3-none-any.whl
+python tests/smoke_dist.py dist/theatryx-0.0.2.tar.gz
 ```
 
 The build produces a source distribution and builds the wheel from it. Inspect both inventories and third-party notices. Each smoke test installs outside the checkout, exercises the CLI and reproduces the sampled verdict. For an offline test supply `--wheelhouse PATH`. Install the Studio extra from the wheel in another clean environment and run `python tests/studio_browser.py --python PATH_TO_INSTALLED_PYTHON` with Playwright and Chromium available to the test harness.
+
+## Acceptance checklist
+
+Use the same wheel and source archive for every review. Build from a clean checkout with LF text files. Record SHA-256 for both distributions and compare the installed Python files to the checkout. Keep the version, source revision, source fingerprint and archive digest together.
+
+1. For CPython 3.11 through 3.14 on Windows, macOS and Linux, record the system and Python version. Run both smoke tests. Install the Studio wheel in a new environment with `python -m pip install "./dist/theatryx-0.0.2-py3-none-any.whl[studio]"`. Run `python -m pip check`. Confirm `theatryx --version` and that `theatryx.__file__` points inside that environment before running the tests against it.
+2. In a separate environment initialize a mission with 0.0.1. Upgrade using the local wheel, validate and rerun the original mission. Expect two visible samples of three. Then add the Studio extra. Keep original libraries and previously exported bundles intact.
+3. On each native desktop use a disposable account with a fresh home directory. Run `theatryx studio --create-launcher DIRECTORY` in the installed environment, using an empty existing directory. Open the generated launcher from the desktop. Confirm the browser connects to loopback, create and save the coastal example, exit with **File → Stop Studio**, relaunch, reopen, rerun offline and stop again. Test both the launcher and the installed [browser workflow](STUDIO.md#dependencies-and-verification). Report failures and unavailable machines separately.
+4. Follow the [comparison and short-pass exercise](STUDIO.md#review-a-comparison-and-refine-an-observation). Compare CLI and SDK outputs, verify the sample and event warnings, and replay the scenario from a saved ZIP in a fresh library. A separate reviewer should repeat the installation and study without coaching. Preserve the historical results and document differences in software and input evidence.
+
+A candidate remains under review while any of these checks are missing. Review artifact contents, viewer notices and license files again if the source changes. Publication requires a separate decision.
+
+## Automation
 
 Verify Core runs one Ubuntu job on Python 3.12 for pull requests that change code, tests, dependencies, packaging or the workflow, and on manual requests. It installs Core with Studio, runs Ruff lint and executes pytest. Pushes and documentation-only pull requests skip CI. Keep browser checks, type checking, formatting and distribution review local. Record cross-platform results separately.
 

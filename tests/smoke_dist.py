@@ -81,6 +81,16 @@ def main():
         assert result["steps"]["summary"]["output"]["visible_samples"] == 2
         assert result["steps"]["summary"]["output"]["total_samples"] == 3
         assert call([cli, "run", "mission.yaml"]).stdout == output
+        sdk = call(
+            [
+                python,
+                "-I",
+                "-c",
+                "import json; from theatryx import builtin_registry, load_mission, run; "
+                "print(json.dumps(run(load_mission('mission.yaml'), builtin_registry())))",
+            ]
+        )
+        assert json.loads(sdk.stdout) == result
         (root / "bad.yaml").write_text("schema_version: 99", encoding="utf-8")
         bad = call([cli, "validate", "bad.yaml"], check=False)
         assert bad.returncode == 1 and json.loads(bad.stderr)["error"]["code"] == "invalid_mission"

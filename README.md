@@ -5,7 +5,7 @@ Build a local mission study, change an engineering assumption, and hand a review
 | Choose | What you can run |
 | --- | --- |
 | [Core 0.0.1 on PyPI](https://pypi.org/project/theatryx/0.0.1/) | Sampled elevation study, YAML missions and explicitly registered local packages |
-| [Studio source preview](#try-studio-from-source) | Offline authoring, design orbits, station masks, observation windows, comparisons and export |
+| [Core 0.0.2 candidate with Studio](#try-studio-from-source) | Offline authoring, design orbits, station masks, observation windows, comparisons and export |
 
 ## Reproduce a result
 
@@ -40,7 +40,18 @@ assert result["steps"]["summary"]["output"]["visible_samples"] == 2
 
 ## Try Studio from source
 
-Studio is an unreleased development preview. Use **a separate environment** from the PyPI example. With this repository checked out, open its root and activate a fresh environment. For the short-pass study, follow the [replay instructions](docs/STUDIO.md#review-a-comparison-and-refine-an-observation) and compare your result with the [recorded model behavior](verification/studio-review.md).
+Core 0.0.2 is **under review**. PyPI still offers 0.0.1. Use a fresh environment for Studio. If you have the candidate wheel, run the following from its directory.
+
+```shell
+python -m pip install "./theatryx-0.0.2-py3-none-any.whl[studio]"
+python -m pip check
+theatryx --version
+theatryx studio --library review-library
+```
+
+Check for `theatryx 0.0.2`. The base wheel supports the CLI and SDK without the optional scientific dependencies. The bundled viewer works offline. Keep a copy of your previous library and recreate desktop launchers when changing environments. See the [candidate checks](docs/RELEASE.md).
+
+Alternatively, use the source commands below from this checkout. For the short-pass study, follow the [replay instructions](docs/STUDIO.md#review-a-comparison-and-refine-an-observation) and compare your result with the [recorded model behavior](verification/studio-review.md).
 
 ```shell
 python -m pip install ".[studio]"
@@ -55,7 +66,7 @@ theatryx studio
 2. Select **Atlantic field station**, edit the facility and set minimum elevation to 20°. Apply, rerun **Coastal observation opportunities** and save a second named run.
 3. Compare both under **Saved runs**. The candidate loses about **624.45 seconds** of Surveyor coverage. Inspect the two affected sensor and target pairs and export the record.
 
-Geometric visibility alone cannot establish acquisition or data delivery. Narrow windows can fall between checks. The example runs offline after installation. Catalog searches can contact external providers. Large runs currently encounter an evaluation limit. See [Studio guide](docs/STUDIO.md), [STK import support](docs/STUDIO_IMPORT.md) and [verification and known limits](verification/studio-review.md).
+Geometric visibility alone cannot establish acquisition or data delivery. Narrow windows can fall between checks. The example runs offline after installation. Catalog searches can contact external providers. The analysis limit is 200,000 estimated evaluations. Reduce the number of pairs or the time span before changing the search spacing. See [Studio guide](docs/STUDIO.md), [STK import support](docs/STUDIO_IMPORT.md) and [verification and known limits](verification/studio-review.md).
 
 ## Work with the project
 
