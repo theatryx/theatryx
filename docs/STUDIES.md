@@ -1,6 +1,6 @@
 # Studio engineering studies
 
-This development build contains 19 offline synthetic studies. Existing Studio studies retain their selected calculation. Use a new library for development work. A study using engineering settings needs scenario format 3, observation model 3 and a compatible installation. Keep a copy of the original before saving an upgrade.
+Core 0.0.2 contains 19 offline synthetic studies. Existing Studio studies retain their selected calculation. Use a new library for development work. A study using engineering settings needs scenario format 3, observation model 3 and a compatible installation. Keep a copy of the original before saving an upgrade.
 
 ## Run a study
 

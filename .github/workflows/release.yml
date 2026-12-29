@@ -1,0 +1,69 @@
+name: Publish reviewed Core distributions
+
+on:
+  workflow_dispatch:
+    inputs:
+      wheel_sha256:
+        description: SHA-256 of the reviewed wheel
+        required: true
+        type: string
+      sdist_sha256:
+        description: SHA-256 of the reviewed source archive
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-theatryx
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository_id == '1515812502' &&
+      github.repository == 'theatryx/theatryx' &&
+      github.actor_id == '33287856' &&
+      github.triggering_actor == 'aneiss1' &&
+      github.ref == 'refs/tags/v0.0.2' &&
+      github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/theatryx/0.0.2/
+    permissions:
+      id-token: write
+    steps:
+      - name: Fetch only the two approved release files and check their identities
+        env:
+          WHEEL_SHA256: ${{ inputs.wheel_sha256 }}
+          SDIST_SHA256: ${{ inputs.sdist_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$WHEEL_SHA256" =~ ^[0-9a-f]{64}$ && "$SDIST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          mkdir dist
+          cd dist
+          wheel=theatryx-0.0.2-py3-none-any.whl
+          source=theatryx-0.0.2.tar.gz
+          for file in "$wheel" "$source"; do
+            curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+              "https://github.com/theatryx/theatryx/releases/download/v0.0.2/$file" -o "$file"
+          done
+          printf '%s  %s\n' "$WHEEL_SHA256" "$wheel" "$SDIST_SHA256" "$source" | sha256sum --check --strict -
+          python3 -I - <<'PY'
+          import email, tarfile, zipfile
+
+          with zipfile.ZipFile("theatryx-0.0.2-py3-none-any.whl") as wheel:
+              wheel_meta = wheel.read("theatryx-0.0.2.dist-info/METADATA")
+          with tarfile.open("theatryx-0.0.2.tar.gz") as source:
+              source_meta = source.extractfile("theatryx-0.0.2/PKG-INFO").read()
+          for raw in (wheel_meta, source_meta):
+              meta = email.message_from_bytes(raw)
+              if (meta["Name"], meta["Version"], meta["License-Expression"]) != ("theatryx", "0.0.2", "Apache-2.0"):
+                  raise SystemExit("Unexpected distribution identity or license")
+          PY
+      - name: Publish verified bytes with PyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

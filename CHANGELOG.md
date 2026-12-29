@@ -1,19 +1,21 @@
 # Changes
 
-## 0.0.2 (unpublished)
+## 0.0.2
 
 - Recover interrupted startup imports once before editing. Retry interrupted reads once and keep writes single-attempt.
 - Treat missing object evidence in filtered decision counts as undetermined and check cancellation between sweep variants.
 
-## In development · Studio engineering studies
+### Studio engineering studies
+
+- Compare designs using Mission Results, review requirement margins and export selected data from Data Explorer.
 
 - Add offline tutorials and trade studies, editable platform and sensor presets, and seeded local variants.
 - Add opt-in scenario and observation model 3 for moving platforms, attitude, directional masks, operating limits, detector estimates and radio contacts.
 - Add manual and heuristic planning, energy and storage histories, and deadline-based delivery. See [model limits and replay](docs/STUDIES.md).
 
-## 0.0.2 candidate · unpublished
+### Installation and compatibility
 
-Install the optional Studio dependencies with the [candidate wheel](README.md#try-studio-from-source). This version preserves mission format 1, package interface 1, the 0.0.1 sampled calculation versions and Studio scenario formats 1 and 2. It keeps virtual environment paths in desktop launchers, reports the estimated evaluation limit, handles an absent YAML node and shuts down Studio without discarding active dialog controls.
+Install the optional Studio dependencies with the [Studio extra](README.md#install-studio). This version preserves mission format 1, package interface 1, the 0.0.1 sampled calculation versions and Studio scenario formats 1 and 2. It keeps virtual environment paths in desktop launchers, reports the estimated evaluation limit, handles an absent YAML node and shuts down Studio without discarding active dialog controls.
 
 ### Engineering workspace
 

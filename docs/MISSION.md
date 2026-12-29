@@ -1,6 +1,6 @@
 # Mission Results in Studio
 
-This development build has a separate **study v1** document. Existing scenario versions 1–3, observation settings and earlier mission documents retain their meanings. Use a new Studio library for evaluation. The case studies use synthetic inputs and illustrative targets. A successful check is conditional on the declared model.
+Core 0.0.2 has a separate **study v1** document. Existing scenario versions 1–3, observation settings and earlier mission documents retain their meanings. Use a new Studio library for evaluation. The case studies use synthetic inputs and illustrative targets. A successful check is conditional on the declared model.
 
 ## Walk through a decision
 

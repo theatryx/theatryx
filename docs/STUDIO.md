@@ -8,7 +8,7 @@ Search by object name, ID, platform, sensor type or constellation. Search tempor
 
 To evaluate an additional station, open Ground network expansion as an editable copy. Open the eastern tracker's actions and choose **Include sensor in active analysis**. Review the selection and apply the change. For several instruments, filter **Sensors** and add the matching sensors together. The review form preserves existing selections. Applied changes support Undo and Redo. Recompute the analysis to update results. Use **Copy analysis** on an analysis row to give a separate configuration its own name and inputs.
 
-For the development build, see [Engineering studies](STUDIES.md) for the offline library, model 3, motion profiles, payloads, planning, campaigns and limitations. The candidate workflow and models 1 and 2 remain available.
+See [Engineering studies](STUDIES.md) for the offline library, model 3, motion profiles, payloads, planning, campaigns and limitations. The original workflow and models 1 and 2 remain available.
 
 ## Iterate on a study
 
@@ -25,7 +25,7 @@ Run again without reselecting the analysis. **Compare** reports the coverage gai
 - **Compare** shows differences between runs. A pinned rerun computes the comparison automatically. Switch tabs at any time. Outdated results stay labeled, and their event links are disabled until the inputs match.
 - Drag a divider or focus it and use the arrow keys. **Expand** uses the workspace for results and **Restore** brings back the map. Panel sizes and visibility are stored locally per library. **View → Reset layout** restores both panels and their original sizes without changing the results tab. **Set up mission** and **Mission Results** are available beside Planner and Variants.
 
-## Unreleased Studio workflows
+## Studio workflows
 
 Use **Import STK** to preview a study and create a native scenario or add objects to an existing one. Scenario format 2 carries import records, ground roles, additional trajectory types, sensor shapes and pinned Earth orientation. The editor also opens version 1 documents. **File** includes undo, redo and a local server stop action. Studio saves edits as recovery drafts in its local SQLite library. The library offers recovered work as a separate editable copy. [STK import guide](STUDIO_IMPORT.md)
 
@@ -43,7 +43,7 @@ theatryx scenario compare BASELINE_ID CANDIDATE_ID
 theatryx scenario export-run RUN_ID --format zip --output study.zip
 ```
 
-Studio is an unreleased local browser editor for civilian observation studies. Follow the [0.0.2 candidate wheel instructions](../README.md#try-studio-from-source) or install the development checkout with `python -m pip install ".[studio]"`, activate that environment, and run `theatryx studio`. It opens the default browser and prints its loopback URL. Use `--no-browser` to open the URL yourself. The terminal running the server accepts Ctrl+C to stop it.
+Studio is a local browser editor for civilian observation studies. Follow the [0.0.2 installation instructions](../README.md#install-studio) or install the development checkout with `python -m pip install ".[studio]"`, activate that environment, and run `theatryx studio`. It opens the default browser and prints its loopback URL. Use `--no-browser` to open the URL yourself. The terminal running the server accepts Ctrl+C to stop it.
 
 ## Make a first study
 
@@ -134,7 +134,7 @@ Regenerate the fixture with the pinned IERS distribution, `orekit-jpype==13.1.9.
 
 ## Review a comparison and refine an observation
 
-This workflow is part of the unreleased development build. In **Saved runs**, select a candidate and a baseline. The comparison matches executed pairs by sensor and target IDs. It lists the before and after values, units where given by field suffix, and affected pairs for changed settings, bindings and named inputs. A mask change appears under the pair parameters even if the underlying station coordinates stayed fixed. Treat matching IDs across unrelated studies with care. The changed literal input list covers hashed mission inputs only. The CLI command `theatryx scenario compare BASELINE_ID CANDIDATE_ID` returns the same `engineering_changes` and warning records.
+In **Saved runs**, select a candidate and a baseline. The comparison matches executed pairs by sensor and target IDs. It lists the before and after values, units where given by field suffix, and affected pairs for changed settings, bindings and named inputs. A mask change appears under the pair parameters even if the underlying station coordinates stayed fixed. Treat matching IDs across unrelated studies with care. The changed literal input list covers hashed mission inputs only. The CLI command `theatryx scenario compare BASELINE_ID CANDIDATE_ID` returns the same `engineering_changes` and warning records.
 
 **Scenario settings → Observation model** selects the pinned event calculation. Both versions use the same geometric margins, endpoint checks and bisection. Model 1 retains the original event grid. Model 2 also searches at every output sample time by taking the sorted union of the two grids. In a YAML document set `model_version: "2"` explicitly, or use `studio_registry("2")` when executing observation steps directly. The scenario format and playback package versions are independent. Switching the model applies to all analyses in that scenario. Existing scenarios keep their selection.
 

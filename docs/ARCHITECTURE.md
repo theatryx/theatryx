@@ -11,7 +11,7 @@ flowchart LR
   Execution --> Result[JSON and provenance]
 ```
 
-The unreleased Studio layer adds a separate authoring document for editable scenarios. Its local service and CLI translate saved analyses into ordinary missions and explicitly register the Studio packages. Its browser consumes the resulting geometry and evidence. The optional numerical dependencies, local library and model conventions are described in the [Studio guide](STUDIO.md).
+The Studio layer adds a separate authoring document for editable scenarios. Its local service and CLI translate saved analyses into ordinary missions and explicitly register the Studio packages. Its browser consumes the resulting geometry and evidence. The optional numerical dependencies, local library and model conventions are described in the [Studio guide](STUDIO.md).
 
 ## Mission format 1
 
