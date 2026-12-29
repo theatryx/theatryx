@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 def write_launcher(directory: Path) -> Path:
-    python = str(Path(sys.executable).resolve())
+    # Resolving a symlink can bypass the virtual environment's pyvenv.cfg.
+    python = str(Path(sys.executable).absolute())
     if sys.platform == "win32":
         path = directory / "Theatryx Studio.cmd"
         command = '"' + python.replace("%", "%%") + '" -I -m theatryx.cli studio'

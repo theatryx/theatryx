@@ -32,7 +32,13 @@ def main():
 
         def call(command, *, check=True):
             return subprocess.run(
-                command, cwd=root, env=environ, text=True, capture_output=True, check=check
+                command,
+                cwd=root,
+                env=environ,
+                text=True,
+                capture_output=True,
+                check=check,
+                timeout=180,
             )
 
         index = (
@@ -56,6 +62,11 @@ def main():
         )
         print(call([cli, "--version"]).stdout.strip(), "from", archive.name)
         assert "validate" in call([cli, "--help"]).stdout
+        missing = call([cli, "studio", "--no-browser", "--library", root / "unused"], check=False)
+        assert missing.returncode == 1 and not missing.stdout
+        error = json.loads(missing.stderr)["error"]
+        assert error["code"] == "studio_dependency" and "theatryx[studio]" in error["message"]
+        assert not (root / "unused").exists()
         call([cli, "init"])
         packages = json.loads(call([cli, "packages", "list"]).stdout)
         for package in packages:

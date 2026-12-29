@@ -20,7 +20,19 @@ def main():
     parser.add_argument("--channel", default="chromium")
     parser.add_argument("--screenshots", type=Path)
     args = parser.parse_args()
-    python = str(args.python.resolve(strict=True))
+    # Keep the venv entry point even when it links to a shared base interpreter.
+    python = str(args.python.absolute())
+    subprocess.run(
+        [
+            python,
+            "-I",
+            "-c",
+            "import sys, theatryx; from pathlib import Path; "
+            "assert Path(theatryx.__file__).is_relative_to(sys.prefix), theatryx.__file__; "
+            "print(sys.executable, theatryx.__version__, theatryx.__file__)",
+        ],
+        check=True,
+    )
     with tempfile.TemporaryDirectory() as folder:
         log = Path(folder) / "server.log"
         log_stream = log.open("w", encoding="utf-8")
@@ -81,8 +93,36 @@ def main():
                 page.set_default_timeout(15000)
                 page.goto(url, wait_until="domcontentloaded", timeout=45000)
 
+                state = {"control": None}
+
                 def button(name):
+                    state["control"] = name
                     return page.get_by_role("button", name=name, exact=True)
+
+                def choose_target(name):
+                    state["control"] = f"Observed platforms / {name}"
+                    group = page.get_by_role("dialog").get_by_role(
+                        "group", name="Observed platforms"
+                    )
+                    target = group.get_by_role("checkbox", name=name, exact=True)
+                    expect(target).to_be_visible()
+                    target.scroll_into_view_if_needed()
+                    target.check()
+                    expect(target).to_be_checked()
+
+                def ready_globe():
+                    expect(button("3D globe")).to_have_attribute(
+                        "aria-pressed", "true", timeout=30000
+                    )
+                    expect(page.locator("#map3 canvas").first).to_be_visible()
+                    expect(page.locator("#map3")).to_have_attribute(
+                        "aria-busy", "false", timeout=30000
+                    )
+                    expect(button("Play scenario")).to_be_enabled()
+
+                def pause():
+                    button("Pause scenario").click()
+                    expect(button("Play scenario")).to_be_visible()
 
                 def shot(name):
                     if args.screenshots:
@@ -128,10 +168,10 @@ def main():
                 page.get_by_label("Pointing", exact=True).select_option("tracking")
                 save_form("Attach sensor")
                 button("＋ Analysis").click()
-                for name in ["Ground camera", "Orbit camera", "Field station", "Test satellite"]:
-                    page.get_by_role(
-                        "checkbox", name=name, exact=name in {"Field station", "Test satellite"}
-                    ).check()
+                for name in ["Ground camera", "Orbit camera"]:
+                    page.get_by_role("checkbox", name=name).check()
+                choose_target("Field station")
+                choose_target("Test satellite")
                 save_form("Create analysis")
                 page.keyboard.press("Control+s")
                 expect(page.locator("#save-state")).to_have_text("Saved")
@@ -179,10 +219,8 @@ def main():
                 page.locator("[data-window]").first.click()
                 expect(page.locator("#details h3")).to_have_text("Survey camera")
                 button("3D globe").click()
-                expect(button("3D globe")).to_have_attribute("aria-pressed", "true", timeout=30000)
-                expect(page.locator("#map3 canvas").first).to_be_visible()
+                ready_globe()
                 page.locator("#map-area").scroll_into_view_if_needed()
-                expect(page.locator("#map3")).to_have_attribute("aria-busy", "false", timeout=30000)
                 shot("globe")
                 # Sample the actual Cesium draw primitive after the visualizer updates.
                 page.evaluate("""() => {
@@ -200,11 +238,11 @@ def main():
                         }
                     };
                 }""")
-                page.locator("#play").click()
+                button("Play scenario").click()
                 expect(page.locator("body")).to_have_attribute(
                     "data-satellite-moved", "true", timeout=15000
                 )
-                page.locator("#play").click()
+                pause()
                 button("2D map").click()
                 shot("editor")
                 button("Edit sensor").click()
@@ -332,7 +370,7 @@ def main():
                 button("Coast fleet · 4 satellites").click()
                 expect(page.locator('input[name="targets"]:checked')).to_have_count(4)
                 button("Coast fleet · 4 satellites").click()
-                page.get_by_role("checkbox", name="Atlantic field station", exact=True).check()
+                choose_target("Atlantic field station")
                 expect(page.locator("#pair-count")).to_have_text("4 compatible sensor–object pairs")
                 save_form("Create analysis")
                 button("Run analysis").click()
@@ -377,7 +415,7 @@ def main():
                 page.locator('input[name="bearing_deg"]').fill("0")
                 save_form("Apply changes")
                 button("Create analysis").click()
-                page.get_by_role("checkbox", name="Atlantic field station", exact=True).check()
+                choose_target("Atlantic field station")
                 save_form("Create analysis")
                 button("Run analysis").click()
                 expect(page.locator(".pair")).to_have_count(1)
@@ -385,10 +423,9 @@ def main():
                     button("Export result JSON").click()
                 baseline = json.loads(first.value.path().read_text())
                 button("3D globe").click()
-                expect(button("3D globe")).to_have_attribute("aria-pressed", "true")
-                page.locator("#play").click()
-                expect(page.locator("#play")).to_have_attribute("aria-label", "Pause scenario")
-                page.locator("#play").click()
+                ready_globe()
+                button("Play scenario").click()
+                pause()
                 button("Save").click()
                 expect(page.locator("#save-state")).to_have_text("Saved")
                 button("Scenario library").click()
@@ -400,6 +437,11 @@ def main():
                     button("Export result JSON").click()
                 assert json.loads(replay.value.path().read_text()) == baseline
                 assert not errors, errors
+                button("File ▾").click()
+                button("Stop Studio").click()
+                button("Stop server").click()
+                expect(page.locator("body")).to_contain_text("Studio has stopped")
+                assert server.wait(timeout=10) == 0
                 assert not external, external
                 browser.close()
                 print(
@@ -408,6 +450,8 @@ def main():
         except Exception:
             if "notices" in locals():
                 print("Last browser errors and notices", errors, notices[-6:])
+                if "state" in locals():
+                    print("Last action", state)
             print(
                 "Server process",
                 server.poll(),

@@ -79,6 +79,16 @@ def test_reject_ambiguous_invalid_or_unordered_time(mission, time):
     assert error.value.location == "elevation.inputs.track"
 
 
+def test_missing_yaml_node_is_rejected(monkeypatch):
+    import yaml
+
+    from theatryx.mission import parse_document
+
+    monkeypatch.setattr(yaml.SafeLoader, "compose_node", lambda *args: None)
+    with pytest.raises(ValueError, match="Expected a YAML node"):
+        parse_document(b"schema_version: '1'")
+
+
 def test_numeric_strings_do_not_change_units_or_types(mission):
     raw = mission.model_dump()
     raw["steps"]["elevation"]["parameters"]["minimum_elevation_deg"] = "10"

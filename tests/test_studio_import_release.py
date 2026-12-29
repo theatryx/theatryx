@@ -365,7 +365,30 @@ def test_launcher_uses_installed_python_and_preserves_existing_file(tmp_path):
 
     launcher = write_launcher(tmp_path)
     contents = launcher.read_text(encoding="utf-8")
-    assert str(Path(sys.executable).resolve()) in contents
+    assert str(Path(sys.executable).absolute()) in contents
     assert "-I -m theatryx.cli studio" in contents
     with pytest.raises(FileExistsError):
         write_launcher(tmp_path)
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+def test_launcher_keeps_virtual_environment_path(tmp_path, monkeypatch, platform):
+    import sys
+    from pathlib import Path
+
+    from theatryx.studio.launcher import write_launcher
+
+    interpreter = tmp_path / "review environment" / "bin" / "python"
+    # Simulate a virtualenv symlink even on Windows without symlink privileges.
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", platform)
+        patch.setattr(sys, "executable", str(interpreter))
+        patch.setattr(Path, "resolve", lambda self: tmp_path / "base-python")
+        launcher = write_launcher(tmp_path)
+    command = launcher.read_text(encoding="utf-8")
+    expected = str(interpreter)
+    if platform == "linux":
+        # Desktop Entry quoting escapes backslashes twice.
+        expected = expected.replace("\\", "\\" * 4)
+    assert expected in command
+    assert "base-python" not in command
