@@ -1,6 +1,6 @@
 import { $, esc, modal, menu } from "./forms.js";
 
-export async function browse(api, open) {
+export async function browse(api, open, mission) {
   const list = await api("examples");
   const filter = key => '<label class="field">'+(key==="kind"?"Study type":"Platform")+
     '<select name="'+key+'"><option value="">All</option>'+
@@ -23,7 +23,10 @@ export async function browse(api, open) {
           modal(x.title,'<p>'+esc(x.question)+'</p><p>'+esc(x.change)+'</p><p class="info">Revision '+esc(x.revision)+
             ' · '+p.duration_s/60+' min · '+p.pairs.length+' pairs · ~'+p.estimated.toLocaleString()+
             ' evaluations</p><p>UTC · WGS 84 · Synthetic design inputs. Inspect the properties before running.</p>',
-            "Open editable copy",()=>open({...study,...x}));
+            "Open editable copy",()=>open({...study,...x}),()=>{
+              $("fields").insertAdjacentHTML("beforeend",'<div class="m-row"><button type="button" id="preview-study">Preview results</button><button type="button" class="primary" id="run-study">Run study</button><button type="button" id="setup-study">Review requirements</button></div><p>Run study evaluates both designs. Open an editable copy to follow the guide manually.</p>');
+              for(const mode of ["run","preview","setup"])$(mode+"-study").onclick=()=>mission(x.id,mode);
+            });
         }catch(e){$("form-error").textContent=e.message;b.disabled=false;}
       });
     }

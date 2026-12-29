@@ -25,6 +25,7 @@ import { resultPanel } from "./results.js";
 import { setupWorkspace } from "./workspace.js";
 
 import { properties as advanced, routeEditor, duplicate, upgrade, planner, variants } from "./engineering.js";
+import { workspace as missionWorkspace } from "./mission.js";
 import { browse, guide, presets } from "./studies.js";
 
 let doc = null,
@@ -146,6 +147,7 @@ function stop() {
   $("play").setAttribute("aria-label", "Play scenario");
 }
 function openDoc(d, id = null, rev = null, initial = null) {
+  missionExample=null;
   $("guide").hidden = true;
   $("notice").hidden = true;
   stop();
@@ -930,12 +932,28 @@ $("new").onclick = () => {
     true,
   );
 };
+let missionExample=null;
+const missionUI=missionWorkspace(api,download,
+  (d,analysis,key)=>guard(()=>{openDoc(d,null,null,analysis);missionExample=key}),
+  (r,utc,sensor,target)=>guard(()=>{
+    openDoc(r.scenario,null,null,r.analysis_id);
+    report=r;runInputs=relevant(r.scenario,r.analysis_id);
+    panel.show(r,null,"Mission snapshot",false);
+    updateToolbar();inspectEvent(utc,sensor,target);drawTime();
+  }),()=>doc);
+$("mission-history").onclick=safe(missionUI.history);
+$("mission-view").onclick=safe(missionUI.results);
+$("mission-open").onclick=safe(()=>{
+ if(pending)return notify("Apply or revert edits before creating a study.");
+ return missionUI.current(structuredClone(doc),active,missionExample);
+});
 $("browse").onclick = safe(() => browse(api, study => {
   openDoc(structuredClone(study.base),null,null,study.analysis);
+  missionExample=study.id;
   $("guide").hidden=false;
   $("guide").onclick=()=>guide(study,doc,apply);
   notify("Run and pin a baseline. Open Study guide to preview the variation.");
-}));
+},missionUI.example));
 $("example").onclick = safe(async () =>
   openDoc(await api("example"), null, null, "opportunities"),
 );
@@ -1113,6 +1131,7 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 window.addEventListener("keydown", (e) => {
+  if ($("mission").open) return;
   if (pending && (e.ctrlKey || e.metaKey) && e.key === "s") {
     e.preventDefault();
     notify("Apply or revert your changes in Properties first.");

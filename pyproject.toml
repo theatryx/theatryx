@@ -27,6 +27,7 @@ theatryx = "theatryx.cli:main"
 
 [project.optional-dependencies]
 studio = ["astropy>=6.1,<8", "astropy-iers-data==0.2026.12.14.0.39.43", "numpy>=1.26,<3", "pyerfa>=2.0.1.5,<3", "sgp4==2.25"]
+reports = ["openpyxl>=3.1,<4", "pyarrow>=16,<28", "reportlab>=4,<6", "pillow>=10,<14"]
 dev = ["build>=1.2", "pytest>=8", "ruff>=0.9", "mypy>=1.13", "types-PyYAML", "twine>=6"]
 
 [tool.setuptools.packages.find]
@@ -34,7 +35,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 theatryx = ["examples/*.yaml", "py.typed"]
-"theatryx.studio" = ["*.yaml", "web/*"]
+"theatryx.studio" = ["*.yaml","previews.json.gz", "web/*"]
 
 [tool.ruff]
 line-length = 100
@@ -50,7 +51,7 @@ files = ["src/theatryx"]
 
 # These scientific distributions do not ship PEP 561 type information.
 [[tool.mypy.overrides]]
-module = ["astropy", "astropy.*", "erfa", "sgp4", "sgp4.*"]
+module = ["astropy", "astropy.*", "erfa", "sgp4", "sgp4.*","openpyxl","pyarrow","pyarrow.*","reportlab.*","PIL","PIL.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

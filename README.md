@@ -7,6 +7,8 @@ Build a local mission study, change an engineering assumption, and hand a review
 | [Core 0.0.1 on PyPI](https://pypi.org/project/theatryx/0.0.1/) | Sampled elevation study, YAML missions and explicitly registered local packages |
 | [Core 0.0.2 candidate with Studio](#try-studio-from-source) | Offline authoring, design orbits, station masks, observation windows, comparisons and export |
 
+**Mission Results development build.** [Run a decision study](docs/MISSION.md) with editable targets, inspect the evidence and export a reproducible snapshot. Try Browse examples → Ground network expansion → Run study. Use the optional reports extra alongside studio for Excel, Parquet, PDF and PNG.
+
 **Unreleased engineering branch.** [Browse 19 editable studies](docs/STUDIES.md), configure moving platforms and payloads, schedule acquisitions, and run bounded local campaigns. Use a separate Studio library for model 3. This development build retains the candidate version label. Identify it by source revision and artifact hash.
 
 ## Reproduce a result

@@ -1,0 +1,51 @@
+#mission[open]{display:flex;flex-direction:column;width:min(1500px,98vw);height:96vh;max-height:96vh;max-width:98vw;font-size:14px;background:var(--paper)}
+#mission :is(button,input,select),.m-row button{font-size:14px;padding:6px 9px}
+#mission :is(input,select){border-radius:5px;border:1px solid #a6b8b0;color:var(--ink);min-width:0;max-width:100%}
+#mission input[type=number]{width:120px}
+#mission .m-row input[type=text]{width:220px}
+#mission #m-question{width:min(460px,66vw)}
+.m-top,#m-tabs,.m-row,.m-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.m-top,#m-tabs{background:white;padding:10px 18px;border-bottom:1px solid var(--line)}
+#mission h2{font-size:19px}
+#mission h3{font-size:16px}
+.m-top h2,#mission .m-row h3{margin:0 auto 0 0}
+#mission #m-tabs label{margin-left:auto}
+#mission .m-row{margin:8px 0;align-items:end}
+#mission .m-row label{display:grid;gap:4px;font-size:13px}
+#mission .m-inline{display:flex!important;align-items:center;gap:5px;min-height:32px}
+#m-body{padding:14px 24px 42px;overflow:auto;flex:1}
+.m-caption,#mission small{display:block;color:var(--muted);font-size:13px}
+.m-caption{margin-bottom:12px}
+.m-alert,#m-error:not(:empty){padding:9px 18px;background:#fff2d9;color:#812d0a;overflow:auto;max-height:110px}
+.m-verdict,.m-grid section,.m-rule,#mission details,.m-main,.m-layout aside{background:white;border:1px solid var(--line);border-radius:7px;padding:12px 16px}
+.m-verdict{font-size:17px;border-left:4px solid var(--green)}
+.m-verdict p{margin:8px 0 0;font-size:15px}
+.m-badge{background:#fff2cd;color:#7c481a;padding:4px 7px;border-radius:4px;font-size:13px}
+.m-badge.PASS{background:#ddefdb;color:#135728}
+.m-badge.FAIL{background:#ffe2db;color:#8c240e}
+.m-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
+.m-wide{grid-column:1/-1}
+.m-grid section,.m-main{min-width:0}
+#mission svg{width:100%;max-height:420px;font:13px system-ui;overflow:visible}
+#mission [data-point]{cursor:pointer}
+#mission [data-point]:hover{stroke:#142e2a;stroke-width:4}
+#mission svg circle:hover{r:6}
+.m-bar{display:grid;grid-template-columns:110px 1fr 90px;margin:5px 0}
+.m-bar>div{position:relative;background:var(--paper)}
+.m-bar>div>div{height:10px}
+.m-bar span{position:absolute;top:-3px;height:16px;border-left:2px solid #b13715}
+.m-table{overflow:auto;max-height:44vh;border:1px solid var(--line);background:white;border-radius:6px;margin:12px 0}
+#mission td,#mission th{padding:10px 12px;font-size:14px;font-variant-numeric:tabular-nums}
+#mission th{position:sticky;top:0;background:#e5eee8}
+#mission pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.m-layout{display:grid;grid-template-columns:244px minmax(0,1fr);gap:14px}
+.m-layout aside{align-self:start;position:sticky;top:0;overflow:auto;max-height:68vh}
+.m-layout aside :is(select,button,input){display:block;width:100%;margin:6px 0;text-align:left}
+#m-provider option{padding:4px}
+#mission #mq-cols .m-row label{min-width:200px}
+#mission #mq-cols{max-height:260px;overflow:auto}
+#mission #mq-chart{max-width:860px}
+#editor .scenario-bar{overflow-x:auto;white-space:nowrap}
+#editor #active-analysis{width:min(16vw,235px);min-width:100px}
+#mission-view{padding:3px 7px;font-size:12px}
+@media(max-width:880px){.m-grid,.m-layout{grid-template-columns:1fr}.m-layout aside{position:static}#m-body{padding:8px}.m-top,#m-tabs{padding:6px}}

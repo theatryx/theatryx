@@ -16,7 +16,19 @@ from ..mission import MAX_BYTES, Step, parse_document, validation_message
 from .catalog import Catalog, Selection, apply_catalog
 from .constellations import WALKER, WalkerDesign, WalkerLayout
 from .coverage import COVERAGE
+from .decisions import (
+    ASSESS,
+    DashboardTemplate,
+    Objective,
+    Requirement,
+    Study,
+    StudyResult,
+    example_study,
+    run_study,
+)
+from .exports import export_study
 from .models import MAX_SCENE_SATELLITES, ConstellationMember, Mount, Orbit, Scenario, Sensor
+from .providers import DataProvider, DataQuery, list_providers, query_data
 from .reports import COMPARE
 from .routes import generate_route
 from .stk import apply_stk, preview_stk
@@ -24,7 +36,19 @@ from .studies import example, examples
 from .variants import campaign, generate
 
 __all__ = [
+    "export_study",
     "examples",
+    "DashboardTemplate",
+    "Requirement",
+    "Objective",
+    "Study",
+    "StudyResult",
+    "run_study",
+    "example_study",
+    "DataQuery",
+    "DataProvider",
+    "query_data",
+    "list_providers",
     "generate",
     "generate_route",
     "campaign",
@@ -89,6 +113,10 @@ def studio_registry(model_version: str = "1") -> Registry:
             "studio_dependency", "Install the Studio extra with pip install 'theatryx[studio]'"
         ) from exc
     registry = builtin_registry()
+    from .state_data import STATE
+
+    registry.register(STATE)
+    registry.register(ASSESS)
     registry.register(PATH)
     if model_version == "3":
         from .engineering import ADVANCED, PROFILE

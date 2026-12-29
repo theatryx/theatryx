@@ -312,6 +312,9 @@ class Handler(BaseHTTPRequestHandler):
                 "index.html",
                 "app.css",
                 "app.js",
+                "mission.js",
+                "mission.css",
+                "explore.js",
                 "studies.js",
                 "engineering.js",
                 "map.js",
@@ -359,6 +362,15 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object")
+            if action.startswith("/api/mission/"):
+                from .study_api import handle
+
+                response = handle(self.library, action.removeprefix("/api/mission/"), data)
+                if isinstance(response, tuple):
+                    self.send_body(200, *response)
+                else:
+                    self.reply(response)
+                return
             if action.startswith("/api/catalog/"):
                 from .catalog import Catalog, Selection, apply_catalog
 

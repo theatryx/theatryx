@@ -27,6 +27,17 @@ def _parser() -> argparse.ArgumentParser:
     studio.add_argument(
         "--no-browser", action="store_true", help="Print the URL without opening it"
     )
+    study = commands.add_parser("study", help="Run a study file or built-in example")
+    src = study.add_mutually_exclusive_group(required=True)
+    src.add_argument("--example")
+    src.add_argument("--file", type=Path)
+    study.add_argument("--out", type=Path, required=True)
+    data = commands.add_parser("data", help="List providers or export a saved study selection")
+    data.add_argument("snapshot", type=Path)
+    data.add_argument("--case", type=int, default=0, help="Zero-based design index")
+    data.add_argument("--query", type=Path)
+    data.add_argument("--out", type=Path)
+    data.add_argument("--y", default="")
     scenario = commands.add_parser("scenario", help="Execute a saved Studio analysis")
     actions = scenario.add_subparsers(dest="operation", required=True)
     listing_examples = actions.add_parser(
@@ -146,6 +157,43 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             serve(args.library, args.port, open_browser=not args.no_browser)
             return 0
+        elif args.command == "study":
+            from .studio import Study, example_study, run_study
+
+            st = (
+                example_study(args.example)
+                if args.example
+                else Study.model_validate_json(args.file.read_bytes())
+            )
+            snapshot = run_study(st)
+            with args.out.open("xb") as stream:
+                stream.write(snapshot.model_dump_json().encode())
+            result = {
+                "created": str(args.out),
+                "conclusion": snapshot.conclusion,
+                "ranking": snapshot.ranking,
+                "cases": [
+                    {"name": d.name, "status": d.status, "requirements": d.checks}
+                    for d in snapshot.cases
+                ],
+            }
+        elif args.command == "data":
+            from .studio import DataQuery, StudyResult, export_study, list_providers, query_data
+
+            snapshot = StudyResult.model_validate_json(args.snapshot.read_bytes())
+            if not 0 <= args.case < len(snapshot.cases):
+                raise ValueError("Invalid case index")
+            design = snapshot.cases[args.case]
+            q = DataQuery.model_validate_json(args.query.read_bytes()) if args.query else None
+            if args.out:
+                content = export_study(snapshot, args.out.suffix[1:].lower(), q, args.case, args.y)
+                with args.out.open("xb") as stream:
+                    stream.write(content)
+                result = {"created": str(args.out), "bytes": len(content)}
+            elif q:
+                result = query_data(design, q)
+            else:
+                result = [p.model_dump() for p in list_providers(design)]
         elif args.command == "scenario":
             from .studio import load_scenario, run_analysis
             from .studio.server import Library

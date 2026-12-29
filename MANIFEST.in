@@ -2,6 +2,6 @@ include AGENTS.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md SU
 recursive-include docs *.md
 recursive-include tests *.py
 recursive-include tests/fixtures *.json
-include verification/studio_benchmark.py verification/studio_reference.py verification/stk_pair.py tools/bundle_cesium.py
+include verification/studio_benchmark.py verification/studio_reference.py verification/stk_pair.py tools/bundle_cesium.py tools/mission_previews.py
 recursive-include verification *.md
 include requirements/reference.txt

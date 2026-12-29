@@ -84,10 +84,16 @@ study = example("delivery")
 run = run_analysis(study, "opportunities")
 schedule = plan(run, "priority")
 print(schedule["deliveries"])
-spec = {"seed": 73, "count": 5, "variables": [
-    {"path": "facilities.coast.minimum_elevation_deg", "low": 5, "high": 20}
-]}
+spec = {
+    "seed": 73,
+    "count": 5,
+    "variables": [{"path": "facilities.coast.minimum_elevation_deg", "low": 5, "high": 20}],
+}
 print(campaign(study, "opportunities", spec)["summary"])
 ```
 
 Additional SDK functions include `examples()`, `generate_route(spec)` and `generate(study, spec)`. The CLI goal names are priority, manual, deadline, count, coverage, energy and delivery. Run the installed parity exercise with `python -I tests/study_parity.py`. The development tests cover selected analytical cases and regressions. Independent engineering validation remains open.
+
+## Study results
+
+Use [Mission Results](MISSION.md) for previews, automatic comparisons, mission requirements, provider queries and exports. The randomized mission campaign revision 2 selects the station telescope observing Surveyor. The earlier camera case produced constant coverage across the example mask range.

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Theatryx Studio</title>
     <link rel="stylesheet" href="/cesium/Widgets/widgets.css" />
-    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/app.css" /><link rel="stylesheet" href="/mission.css" />
   </head>
   <body>
     <header class="top">
@@ -41,7 +41,7 @@
           <h2>Saved scenarios</h2>
           <div>
             <button id="drafts" hidden>Recover draft</button>
-            <button id="saved-runs">Saved runs</button>
+            <button id="mission-history">Mission Results</button><button id="saved-runs">Saved runs</button>
             <button id="import-stk">Import STK</button>
             <button id="import">Import file</button>
           </div>
@@ -55,7 +55,7 @@
         <select id="active-analysis"></select>
         <button id="guide" hidden>Study guide</button><button id="configure">Configure</button>
         <button class="primary" id="run">Run analysis</button>
-        <button id="planner">Planner</button><button id="variants">Variants</button>
+        <button id="mission-open">Mission</button><button id="planner">Planner</button><button id="variants">Variants</button>
         <span id="run-state" role="status"></span>
         <div class="grow"></div>
         <label for="layout">Workspace</label>
@@ -69,7 +69,7 @@
       <details id="preflight"><summary>Analysis setup</summary></details>
       <div class="workspace">
         <aside class="tree-pane">
-          <div class="pane-title"><h2>Explorer</h2></div>
+          <div class="pane-title"><h2>Explorer</h2><button id="mission-view">Mission Results</button></div>
           <input type="search" id="search" placeholder="Find objects or analyses" aria-label="Search explorer" />
           <div id="tree"></div>
           <div class="tree-actions">
@@ -140,6 +140,10 @@
       <p>You can close this tab.</p>
     </main>
     <div id="notice" role="status" hidden></div>
+    <dialog id="mission" aria-labelledby="m-title">
+      <div class="m-top"><h2 id="m-title"></h2><div id="m-actions" class="m-row"></div><button id="m-history">Saved studies</button><button id="m-close">Close</button></div>
+      <nav id="m-tabs"></nav><div id="m-error" role="alert"></div><div id="m-body"></div>
+    </dialog>
     <dialog id="dialog">
       <form id="form">
         <div class="dialog-title">

@@ -191,7 +191,7 @@ def examples() -> list[dict[str, str]]:
             question=q,
             change=c,
             expected=e,
-            revision="1",
+            revision="2" if i == "campaign" else "1",
             analysis="opportunities",
         )
         for i, k, p, t, q, c, e in _LIBRARY
@@ -356,6 +356,7 @@ def configure(d: dict[str, Any], key: str, v: bool) -> None:
         camera["mount"].update(steering_limit_deg=120)
         sensors["camera"] = dict(radio=radio)
     elif key == "campaign":
+        a.update(sensors=["telescope"], targets=["surveyor"])
         coast["minimum_elevation_deg"] = 20 if v else 5
     else:
         sensors["camera"] = dict(data_mbps=8, active_w=360, dwell_s=10)

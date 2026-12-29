@@ -102,6 +102,72 @@ def main():
             page.locator("#submit").click()
             expect(page.locator("#fields")).to_contain_text("Sensor cooldown", timeout=15000)
             page.locator("[data-slot]").first.click()
+            page.goto(url)
+            page.locator("#browse").click()
+            page.locator('[name="query"]').fill("Ground network")
+            page.locator("#matches button").first.click()
+            page.locator("#preview-study").click()
+            expect(page.locator("#m-body")).to_contain_text("73.624")
+            page.locator("#m-run").click()
+            expect(page.locator("#m-body")).to_contain_text("6.376", timeout=30000)
+            page.screenshot(path="build/mission-summary.png")
+            page.locator("#mt1").click()
+            page.locator("#m-evidence0").click()
+            expect(page.locator("#mq-out")).to_contain_text("73.624")
+            page.locator("#m-provider").select_option("windows")
+            expect(page.locator("#mq-out")).to_contain_text("4 matching")
+            with page.expect_download() as d:
+                page.locator("#mq-export").click()
+            assert "east_tracker" in d.value.path().read_text()
+            page.locator("#m-provider").select_option("relative")
+            expect(page.locator("#mq-out")).to_contain_text("range_m")
+            page.locator("#m-body details").filter(has_text="Calculate a field").locator(
+                "summary"
+            ).click()
+            page.locator("#mq-left").select_option("range_m")
+            page.locator("#mq-op").select_option("/")
+            page.locator("#mq-val").fill("2")
+            page.locator("#mq-add").click()
+            expect(page.locator("#mq-out")).to_contain_text("metric_1")
+            page.locator("#m-body details").filter(has_text="Save or use").locator(
+                "summary"
+            ).click()
+            page.locator("#mq-title").fill("Half range")
+            page.locator("#mq-star").check()
+            page.locator("#mq-save").click()
+            expect(page.locator("#m-error")).to_contain_text("Query saved")
+            page.locator("#mt2").click()
+            expect(page.locator("#m-panels svg").first).to_be_visible()
+            page.screenshot(path="build/mission-graphs.png")
+            page.locator("#m-size0").click()
+            page.locator("#m-save-template").click()
+            expect(page.locator("#m-error")).to_contain_text("saved")
+            page.locator("#mt4").click()
+            expect(page.locator("#m-body")).to_contain_text("Alternative")
+            page.locator("#m-history").click()
+            page.locator("#m-open-0").click()
+            expect(page.locator("#m-body")).to_contain_text("73.624")
+            page.locator("#mt2").click()
+            page.locator("#m-panels rect[data-point]").first.click()
+            expect(page.locator("#editor")).to_be_visible()
+            print(
+                "Mission preview, execution, evidence, export, dashboard, ranking, snapshot and map passed."
+            )
+            page.locator("#mission-view").click()
+            page.locator("#m-config").click()
+            page.locator("#requirements0limit").fill("70")
+            page.locator("#m-run").click()
+            expect(page.locator("#m-body")).to_contain_text("No rankable design", timeout=30000)
+            page.locator("#mt5").click()
+            page.locator("[data-load]").first.click()
+            expect(page.locator("#mq-out")).to_contain_text("metric_1")
+            page.goto(url)
+            page.locator("#browse").click()
+            page.locator('[name="query"]').fill("Power-constrained")
+            page.locator("#matches button").first.click()
+            page.locator("#run-study").click()
+            page.locator("#mt3").click(timeout=30000)
+            expect(page.locator("#m-panels")).to_contain_text("battery_wh")
             assert not errors, errors
             print(
                 "Study copy, pin, variation, comparison, undo, campaign, route, optics, sample inspection and planner passed."
@@ -110,6 +176,8 @@ def main():
             log.seek(0)
             print(log.read()[-1500:])
             print(
+                "Mission",
+                page.locator("#mission").inner_text()[:750],
                 "Browser errors",
                 errors,
                 "Dialog",
