@@ -68,13 +68,24 @@
       </div>
       <details id="preflight"><summary>Analysis setup</summary></details>
       <div class="workspace">
-        <aside class="tree-pane">
+        <aside class="tree-pane" aria-label="Scenario Explorer">
           <div class="pane-title"><h2>Explorer</h2><button id="mission-view">Mission Results</button></div>
-          <input type="search" id="search" placeholder="Find objects or analyses" aria-label="Search explorer" />
+          <div class="object-views" role="group" aria-label="Explorer views">
+            <button id="tree-all">All</button>
+            <button id="tree-sensors">Sensors</button>
+            <button id="tree-analyses">Analyses</button>
+          </div>
+          <input type="search" id="search" placeholder="Find by name, ID or type" aria-label="Search explorer" />
+          <div class="object-tools">
+            <label title="Show only configured inputs of the active analysis"><input type="checkbox" id="tree-active" /> Active only</label>
+            <button id="tree-collapse" title="Collapse all groups" aria-label="Collapse all groups">⊟</button>
+            <button id="tree-expand" title="Expand all groups" aria-label="Expand all groups">⊞</button>
+          </div>
           <div id="tree"></div>
           <div class="tree-actions">
-            <button id="add-platform">＋ Platform</button
-            ><button id="add-analysis">＋ Analysis</button>
+            <button id="add-platform">＋ Platform</button>
+            <button id="add-sensor">＋ Sensor</button>
+            <button id="add-analysis">＋ Analysis</button>
           </div>
         </aside>
         <div class="split" id="left-split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize explorer"></div>

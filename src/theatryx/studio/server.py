@@ -323,6 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                 "catalog.js",
                 "runs.js",
                 "workspace.js",
+                "explorer.js",
                 "results.js",
             }:
                 data = resource.joinpath("web", name).read_bytes()

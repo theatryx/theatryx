@@ -1,6 +1,6 @@
 import { $ } from "./forms.js";
 
-const defaults = { events: [232, 325, 37], compare: [210, 310, 49], map: [210, 290, 24] };
+const defaults = { events: [282, 325, 37], compare: [262, 310, 49], map: [262, 290, 24] };
 export function setupWorkspace(onView, api, notify) {
   const editor = $("editor"), layout = $("layout");
   let preferences = {}, writes = Promise.resolve(), edited = false;

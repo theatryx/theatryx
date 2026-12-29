@@ -561,6 +561,23 @@ export function update(doc, data, id, fraction, observed) {
   target = observed;
   draw();
 }
+export function locate(id) {
+  const p=frame(id);
+  if (!p) return false;
+  const [lon,lat]=lonlat(p.pos);
+  if (mode==="3d" && viewer) {
+    const C=window.Cesium;
+    const point=C.Cartesian3.fromArray(p.pos);
+    const height=C.Cartographic.fromCartesian(point).height;
+    viewer.camera.setView({destination:C.Cartesian3.fromDegrees(lon,lat,Math.max(0,height)+2000000)});
+  } else {
+    cx=(lon+180)/360;
+    cy=(90-lat)/180;
+    zoom=Math.max(4,zoom);
+  }
+  draw();
+  return true;
+}
 export function initMap(pick, request) {
   onPick = pick;
   footRequest = request;

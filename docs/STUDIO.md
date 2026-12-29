@@ -1,5 +1,13 @@
 # Theatryx Studio
 
+### Scenario Explorer in the current development build
+
+The resizable desktop Explorer stays beside the map and results. Use **All** for platforms and their attached sensors, **Sensors** for a list with parent platform names, and **Analyses** for configured inputs and compatible pairs. **Active only** shows membership in the active analysis, including sensor hosts. A configured input may have no compatible partner. In Analyses, select a pair to inspect the sensor and its target at the current playback time. Pair compatibility alone does not establish visibility.
+
+Search by object name, ID, platform, sensor type or constellation. Search temporarily opens matching branches. Escape clears the search and Enter selects the first match. Use the arrows to navigate rows and groups, and F2 to rename an object. **•••** or right-click opens actions for that object. Locate on map centers the current view on the platform. Choose Reset view to return to the world view.
+
+To evaluate an additional station, open Ground network expansion as an editable copy. Open the eastern tracker's actions and choose **Include sensor in active analysis**. Review the selection and apply the change. For several instruments, filter **Sensors** and add the matching sensors together. The review form preserves existing selections. Applied changes support Undo and Redo. Recompute the analysis to update results. Use **Copy analysis** on an analysis row to give a separate configuration its own name and inputs.
+
 For the development build, see [Engineering studies](STUDIES.md) for the offline library, model 3, motion profiles, payloads, planning, campaigns and limitations. The candidate workflow and models 1 and 2 remain available.
 
 ## Iterate on a study

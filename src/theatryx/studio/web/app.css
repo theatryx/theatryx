@@ -777,3 +777,89 @@ button.link {
 #fields .field { min-width:0; }
 #fields .fleet-grid[hidden] { display:none; }
 .scenario-bar { flex-wrap: wrap; }
+
+/* Keep navigation visible alongside both the map and results. */
+@media (min-width: 1051px) {
+  #editor:not(.full) {
+    grid-template-columns: var(--left,282px) 6px minmax(0,1fr) 6px var(--right,325px);
+  }
+  #editor:not(.full) .workspace { display: contents; }
+  #editor:not(.full) .scenario-bar, #preflight { grid-column: 1/-1; }
+  .tree-pane { grid-area: 3/1/6/2; }
+  #left-split { grid-area: 3/2/6/3; }
+  .viewport { grid-area: 3/3/4/4; min-height: 0; min-width: 0; }
+  #right-split { grid-area: 3/4/4/5; }
+  .inspector { grid-area: 3/5/4/6; min-height: 0; }
+  #editor:not(.full) #bottom-split { grid-area: 4/3/5/6; }
+  #editor:not(.full) #results { grid-area: 5/3/6/6; min-width: 0; }
+  #result-bar, #result-tabs { flex-wrap: wrap; }
+}
+.tree-pane {
+  padding: 10px 9px 0;
+  container-type: inline-size;
+  background: #f9fbf9;
+}
+.tree-pane .pane-title { gap: 4px; flex-wrap: wrap; }
+#editor #mission-view { font-size: 12px; padding: 3px 6px; }
+.object-views, .object-tools { display: flex; align-items: center; }
+.object-views { gap: 2px; margin-bottom: 7px; }
+#editor .object-views button { flex: auto; padding: 5px 1px; font-size: 12px; }
+.object-tools { margin: 4px 0; gap: 3px; }
+.object-tools label { display: flex; align-items: center; margin-right: auto; gap: 3px; font-size: 12px; }
+.object-tools input { accent-color: var(--green); }
+#editor .object-tools button { padding: 1px 4px; font: 18px/1.2 var(--mono); }
+#tree { min-height: 70px; border-block: 1px solid var(--line); }
+#tree details { margin: 0; }
+#tree summary {
+  margin: 0;
+  padding: 6px 4px;
+  color: var(--green);
+  font-weight: 650;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#tree summary small { float: right; font: 12px var(--mono); color: var(--muted); margin: 3px 4px; }
+#tree summary:hover, #tree .object-line:hover { background: #e9f1ec; }
+.object-line { display: flex; align-items: center; border-radius: 4px; }
+.object-line:has([aria-current=true]) { background: #deeee5; box-shadow: inset 3px 0 #297451; }
+#editor #tree .tree-row {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 3px 5px 8px;
+  font-size: 13px;
+  line-height: 1.3;
+  gap: 4px;
+  border: none;
+  background: transparent;
+}
+.object-text { display: grid; min-width: 0; gap: 1px; }
+.object-text span, .object-text small { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.object-text small { color: var(--muted); font-size: 11px; font-weight: 400; }
+#tree .object-role { color: #246453; font-size: 11px; margin-left: auto; }
+#tree .active .object-role { border-radius: 4px; padding: 2px 4px; color: white; background: var(--green); }
+#editor #tree [data-actions] {
+  padding: 6px 4px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+#editor #tree [data-actions]:hover { background: white; border-color: var(--line); }
+.object-line.nested { margin-left: 14px; border-left: 1px solid #a4b8ad; border-radius: 0; }
+.object-line.nested .object-text span { font-weight: 450; }
+#tree .fleet-tree, #tree [data-branch^="inputs:"] { margin-left: 10px; }
+#editor #tree .related { display: block; width: 100%; text-align: left; font-size: 12px; margin: 2px 0; overflow-wrap: anywhere; }
+#editor .tree-actions { gap: 4px; flex-shrink: 0; }
+#editor .tree-actions button { flex: auto; font-size: 12px; padding: 6px 2px; }
+@container (max-width: 205px) {
+  #tree .object-role { display: none; }
+  #editor .object-views button { font-size: 11px; }
+  .object-line.nested { margin-left: 7px; }
+}
+
+#tree .object-role { white-space: nowrap; flex-shrink: 0; }
+#editor #tree .fold { padding: 5px; font-size: 15px; color: var(--green); border: none; background: transparent; }
+#editor #tree .fold:hover { background: #dceae2; }
+#editor #tree .fold + .tree-row { padding-left: 1px; }
+#tree [data-branch^="pairs:"] { margin-left: 10px; }
+#editor #tree-include { width: 100%; margin-block: 5px; }
