@@ -313,6 +313,7 @@ class Handler(BaseHTTPRequestHandler):
                 "app.css",
                 "app.js",
                 "studies.js",
+                "engineering.js",
                 "map.js",
                 "forms.js",
                 "import.js",
@@ -470,6 +471,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Imported scenario exceeds 4 MiB")
                 self.reply(merged.model_dump())
                 return
+            if action == "/api/route":
+                from .routes import generate_route
+
+                self.reply(generate_route(data["spec"]).model_dump())
+                return
             if action == "/api/examples":
                 from .studies import example
 
@@ -495,7 +501,30 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             scenario = Scenario.model_validate(data["scenario"])
-            if action == "/api/validate":
+            if action == "/api/plan":
+                from . import plan
+
+                report = run_analysis(scenario, data["analysis"])
+                self.reply(
+                    {
+                        "scenario": report["scenario"],
+                        "analysis": data["analysis"],
+                        "plan": plan(report, data["goal"]),
+                    }
+                )
+            elif action == "/api/campaign":
+                from . import campaign
+
+                self.reply(
+                    campaign(
+                        scenario,
+                        data["analysis"],
+                        data["spec"],
+                        data["goal"],
+                        bool(data.get("preview")),
+                    )
+                )
+            elif action == "/api/validate":
                 self.reply({"status": "valid"})
             elif action == "/api/constellation":
                 from . import WalkerDesign, add_constellation

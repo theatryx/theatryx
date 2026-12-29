@@ -106,7 +106,8 @@ form.onsubmit = async (e) => {
   const handler = submit;
   $("submit").disabled = true;
   try {
-    await handler(new FormData(form));
+    const keepOpen = await handler(new FormData(form));
+    if (keepOpen === false) return;
     if (submit === handler && dialog.open) dialog.close();
   } catch (err) {
     $("form-error").textContent = err.message;
@@ -142,11 +143,11 @@ export function scenarioForm(doc, apply, isNew) {
     nameInput(doc.name) + intervalFields(doc.interval) +
       '<label class="field">Observation model<select name="model_version">' +
       '<option value="1">1 · Search grid only</option>' +
-      '<option value="2">2 · Search and sample grids</option></select></label>' +
-      "<small>Model 2 uses sample times to find additional events. Both models can miss shorter windows or gaps.</small>",
+      '<option value="2">2 · Search and sample grids</option>' + (isNew?"":'<option value="3">3 · Engineering constraints</option>') + '</select></label>' +
+      "<small>Model 2 searches at sample times too. Model 3 adds engineering inputs and moving platforms. All finite grids may miss short events. Use a copy when upgrading.</small>",
     isNew ? "Create scenario" : "Apply changes",
     (f) => apply({ name: readName(f), interval: readInterval(f), model_version: f.get("model_version") }),
-    (root) => { root.elements.model_version.value = doc.model_version; },
+    (root) => { root.elements.model_version.value = doc.model_version; if(doc.engineering) for(const option of root.elements.model_version.options)option.disabled=option.value!=="3"; },
   );
 }
 export function facilityForm(old, apply, place, show = modal) {
@@ -415,6 +416,7 @@ export function sensorForm(old, parent, ground, apply, targets = {}, show = moda
   };
   show(
     old ? "Edit sensor" : "Add sensor",
+    (!old?'<label class="field">Synthetic sensor preset<select id="sensor-preset"><option value="">Custom</option><option value="cone">Fixed cone</option><option value="image">Rectangular imager</option><option value="tracker">Steerable telescope</option></select></label>':"") +
     nameInput(old?.name || "New sensor") +
       '<label class="field">Pointing<select name="mode" aria-label="Pointing"><option value="fixed">Fixed direction</option><option value="tracking">Ideal target tracking</option></select></label>' +
       '<label class="field">Tracking target<select name="target"><option value="">Each selected object independently</option>' +
@@ -512,6 +514,20 @@ export function sensorForm(old, parent, ground, apply, targets = {}, show = moda
       };
       mode.onchange = change;
       change();
+      if(!old)$("sensor-preset").onchange=e=>{
+        const choice=e.target.value;
+        if(!choice)return;
+        const image=choice==="image",track=choice==="tracker";
+        mode.value=track?"tracking":"fixed";
+        pattern.value=image?"rectangle":"cone";
+        root.elements.name.value=e.target.selectedOptions[0].textContent;
+        root.elements.half_angle_deg.value=image?12:15;
+        root.elements.vertical_half_angle_deg.value=8;
+        root.elements.steering_limit_deg.value=track?(ground?85:60):0;
+        root.elements.tilt_deg.value=0;
+        root.elements.bearing_deg.value=0;
+        changePattern();change();
+      };
     },
   );
 }
@@ -539,7 +555,7 @@ export function analysisForm(old, doc, apply, startingSensor, show = modal) {
     ([id]) => !platforms[id] && !doc.sensors[id],
   );
   const compatible = startingSensor
-    ? Object.keys(
+    ? doc.engineering ? Object.keys(platforms).filter(k=>k!==doc.sensors[startingSensor].platform) : Object.keys(
         doc.facilities[doc.sensors[startingSensor].platform]
           ? doc.satellites
           : doc.facilities,
@@ -676,8 +692,7 @@ export function analysisForm(old, doc, apply, startingSensor, show = modal) {
                   doc.sensors[id] &&
                   platforms[t] &&
                   (!doc.sensors[id].target || doc.sensors[id].target === t) &&
-                  !!doc.facilities[doc.sensors[id].platform] !==
-                    !!doc.facilities[t],
+                  (doc.engineering ? doc.sensors[id].platform!==t : !!doc.facilities[doc.sensors[id].platform] !== !!doc.facilities[t]),
               ),
           ).length;
         root.querySelector("#pair-count").textContent =

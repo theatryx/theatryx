@@ -248,7 +248,7 @@ def apply_catalog(
     if not selections:
         raise ValueError("Select at least one satellite")
     data = scenario.model_dump()
-    data["scenario_version"] = "2"
+    data["scenario_version"] = "3" if data.get("engineering") else "2"
     matches = existing_ids(scenario)
     occupied = set().union(
         *(data[k] for k in ("satellites", "facilities", "sensors", "analyses", "sources"))

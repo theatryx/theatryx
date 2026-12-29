@@ -111,7 +111,26 @@ function siteFrame(site) {
   pos[2] -= n * 0.0066943799901413165 * up[2];
   return { pos, up, first: cross(up, east), second: east };
 }
-function frame(id) {
+function interpolate(rows,key,wrap=false) {
+  const start=Date.parse(scenario.interval.start);
+  const now=start+phase*(Date.parse(scenario.interval.end)-start);
+  const i=rows.findIndex(r=>Date.parse(r.time)>=now);
+  if(i<=0)return (i===0?rows[0]:rows.at(-1))[key];
+  const a=rows[i-1],b=rows[i],delta=b[key]-a[key];
+  return a[key]+(wrap?delta-360*Math.round(delta/360):delta)*(now-Date.parse(a.time))/(Date.parse(b.time)-Date.parse(a.time));
+}
+function frame(id){
+  const profile=scenario.engineering?.platforms?.[id],r=profile?.route;
+  const p=r?.length ? siteFrame({location:{latitude_deg:interpolate(r,"latitude_deg"),longitude_deg:interpolate(r,"longitude_deg",true),ellipsoid_height_m:interpolate(r,"height_m")}}):baseFrame(id);
+  if(p&&profile?.attitude?.length){
+    for(const [a,b,k] of [["first","second","yaw_deg"],["up","first","pitch_deg"],["up","second","roll_deg"]]){
+      const t=interpolate(profile.attitude,k,true)*rad;
+      [p[a],p[b]]=[plus(times(p[a],Math.cos(t)),times(p[b],Math.sin(t))),plus(times(p[b],Math.cos(t)),times(p[a],-Math.sin(t)))];
+    }
+  }
+  return p;
+}
+function baseFrame(id) {
   if (scenario.facilities[id]) return siteFrame(scenario.facilities[id]);
   const p = paths[id];
   if (!p) return null;
@@ -142,6 +161,14 @@ function geometry() {
       pos: f.pos,
       space: !!scenario.satellites[id],
     });
+    const mobile=scenario.engineering?.platforms?.[id];
+    for(const [key,poly] of Object.entries(mobile?.region||{})){
+      if(poly.length>2)lines.push({points:[...poly,poly[0]].map(([latitude_deg,longitude_deg])=>
+        siteFrame({location:{latitude_deg,longitude_deg,ellipsoid_height_m:0}}).pos),
+        color:key==="exclusion"?"#ef796b":key==="allowed"?"#ace49a":"#f6c757",track:true});
+    }
+    const route=mobile?.route;
+    if(route?.length&&!paths[id])lines.push({points:route.map(r=>siteFrame({location:{...r,ellipsoid_height_m:r.height_m}}).pos),color:"#69e0f7",track:true});
     if (paths[id])
       lines.push({
         points: paths[id].positions,
@@ -152,7 +179,9 @@ function geometry() {
   const sensor = scenario.sensors[selected];
   if (sensor) {
     const f = frame(sensor.platform),
-      mount = sensor.mount;
+      mount = structuredClone(sensor.mount);
+    const opt=scenario.engineering?.sensors?.[selected]?.optics;
+    if(opt){const angle=n=>Math.atan(n*opt.pixel_um/2000/opt.focal_mm)/rad;mount.half_angle_deg=angle(opt.width_px);mount.rectangle={vertical_half_angle_deg:angle(opt.height_px),roll_deg:mount.rectangle?.roll_deg||0};}
     if (f) {
       const tilt = mount.tilt_deg * rad,
         b = mount.bearing_deg * rad;
@@ -213,7 +242,7 @@ function geometry() {
         times(other, Math.cos(roll)),
       );
       const ring = [],
-        length = 550000,
+        length = scenario.engineering?.platforms?.[sensor.platform]?.route?.length ? Math.min(50000,(scenario.engineering?.sensors?.[selected]?.max_range_km||5)*1000) : 550000,
         half = mount.half_angle_deg * rad;
       for (let j = 0; j <= 32; j++) {
         const a = (j * Math.PI) / 16,

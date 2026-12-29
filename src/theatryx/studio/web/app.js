@@ -24,6 +24,7 @@ import { savedRuns } from "./runs.js";
 import { resultPanel } from "./results.js";
 import { setupWorkspace } from "./workspace.js";
 
+import { properties as advanced, routeEditor, duplicate, upgrade, planner, variants } from "./engineering.js";
 import { browse, guide, presets } from "./studies.js";
 
 let doc = null,
@@ -262,7 +263,7 @@ function saveAs() {
   );
 }
 async function apply(d, id) {
-  d.scenario_version = "2";
+  d.scenario_version = d.engineering ? "3" : "2";
   const current = session;
   await api("validate", { scenario: d });
   if (current !== session) return;
@@ -420,7 +421,7 @@ function edit(group, id, parent, show = modal) {
       parent,
       !!doc.facilities[parent],
       fn,
-      doc.facilities[parent] ? doc.satellites : doc.facilities,
+      doc.engineering ? Object.fromEntries(Object.entries({...doc.facilities,...doc.satellites}).filter(([k])=>k!==parent)) : doc.facilities[parent] ? doc.satellites : doc.facilities,
       show,
     );
   }
@@ -457,6 +458,16 @@ function remove(id) {
     "Delete",
     async () => {
       delete d[group][id];
+      if(d.engineering){
+        for(const key of gone){
+          delete d.engineering.sensors[key];
+          delete d.engineering.platforms[key];
+        }
+        for(const request of Object.values(d.engineering.requests||{})){
+          if([request.sensor,request.target,request.transfer_via,request.receiver].some(k=>gone.has(k)))
+            throw Error("Remove associated planner requests first.");
+        }
+      }
       for (const k of gone) delete d.sensors[k];
       for (const k of gone)
         if (d.sources?.[k]?.file.startsWith("https://ceos-capabilities.org/"))
@@ -631,7 +642,7 @@ function inspector() {
   }
   wrap.innerHTML =
     '<span class="kind">' +
-    (k === "facilities" ? esc(obj.role || "Facility") : names[k]) +
+    (k === "facilities" ? esc(doc.engineering?.platforms?.[selected]?.kind || obj.role || "Facility") : names[k]) +
     "</span><h3>" +
     esc(obj.name) +
     "</h3>" +
@@ -642,6 +653,9 @@ function inspector() {
     (["facilities", "satellites"].includes(k)
       ? '<button class="primary" id="attach">＋ Add sensor</button>'
       : "") +
+    (k==="analyses" ? "" : '<button id="advanced">Engineering</button>') +
+    (k==="sensors" ? '<button id="duplicate">Copy sensor</button>' : "") +
+    (doc.engineering?.platforms?.[selected]?.route?.length ? '<button id="route">Edit trajectory</button>' : "") +
     (direct ? "" : '<button id="edit">Edit satellite</button>') +
     '<button class="danger" id="delete">Delete</button></div>' +
     (direct ? '<form id="properties"></form>' : "") +
@@ -681,6 +695,25 @@ function inspector() {
       updateToolbar();
     }));
   } else $("edit").onclick = () => edit(k, selected);
+  const detector=doc.engineering?.sensors?.[selected]?.optics;
+  if(detector&&$("properties")){
+    const fields=$("properties").elements;
+    const angle=n=>Math.atan(n*detector.pixel_um/2000/detector.focal_mm)*180/Math.PI;
+    const note=document.createElement("p");
+    note.className="info";
+    note.textContent="Detector field of view · "+[detector.width_px,detector.height_px].map(n=>(2*angle(n)).toFixed(3)+"°").join(" × ")+". Change the detector in Engineering. Clearing it restores manual angles.";
+    fields.pattern.parentElement.before(note);
+    for(const k of ["pattern","half_angle_deg","vertical_half_angle_deg"])fields[k].parentElement.hidden=true;
+  }
+  if($("advanced"))$("advanced").onclick=()=>advanced(doc,selected,apply);
+  if($("route"))$("route").onclick=()=>routeEditor(doc,selected,api,apply,placeFacility);
+  if($("duplicate"))$("duplicate").onclick=()=>duplicate(doc,selected,apply);
+  if(doc.engineering?.platforms?.[selected]?.route?.length){
+    $("properties")?.remove();
+    const message=document.createElement("p");
+    message.textContent="Position follows the saved UTC trajectory. Use Edit trajectory to change it.";
+    wrap.append(message);
+  }
   $("delete").onclick = () => remove(selected);
   if ($("attach")) $("attach").onclick = () => edit("sensors", null, selected);
   if ($("observe"))
@@ -701,7 +734,7 @@ function drawTime() {
 function refreshScene() {
   const key = JSON.stringify([
     doc.interval,
-    doc.earth_orientation,
+    doc.earth_orientation,doc.engineering?.platforms,
     Object.entries(doc.satellites).map(([id, s]) => [id, s.orbit]),
   ]);
   if (key === pathKey) return;
@@ -709,11 +742,11 @@ function refreshScene() {
   const gen = ++sceneGeneration;
   paths = {};
   drawTime();
-  if (!Object.keys(doc.satellites).length) {
+  if (!Object.keys(doc.satellites).length && !Object.values(doc.engineering?.platforms||{}).some(p=>p.route?.length)) {
     $("map-status").textContent = "";
     return;
   }
-  $("map-status").textContent = "Calculating orbit paths…";
+  $("map-status").textContent = "Calculating paths…";
   api("scene", { scenario: doc })
     .then((result) => {
       if (gen !== sceneGeneration) return;
@@ -734,7 +767,7 @@ function relevant(d, id) {
       ...sensors.filter(Boolean).map((s) => s.platform),
     ]);
   return JSON.stringify([
-    d.model_version,
+    d.model_version, d.engineering,
     d.earth_orientation ?? null,
     a.interval || d.interval,
     a,
@@ -852,6 +885,18 @@ function render() {
   drawTime();
 }
 $("run").onclick = safe(run);
+$("planner").onclick=()=>{
+  if(!active)return notify("Create an analysis first.");
+  planner(doc,active,api,apply,(utc,sensor,target)=>{
+    restoreWorkspace();stop();
+    time=(Date.parse(utc)-Date.parse(doc.interval.start))/(Date.parse(doc.interval.end)-Date.parse(doc.interval.start));
+    select(sensor,target);
+  },download);
+};
+$("variants").onclick=()=>{
+  if(!active)return notify("Create an analysis first.");
+  variants(doc,active,api,apply,download);
+};
 $("configure").onclick = () => { restoreWorkspace(); select(active); };
 $("active-analysis").onchange = (e) => select(e.target.value);
 $("undo").onclick = () => historyMove(true);
@@ -902,9 +947,10 @@ $("brand").onclick = (e) => {
   $("home").click();
 };
 $("scenario-edit").onclick = () =>
-  scenarioForm(doc, (v) => apply({ ...doc, ...v }, selected), false);
+  scenarioForm(doc, (v) => apply({ ...(v.model_version==="3"?upgrade(doc):doc), ...v }, selected), false);
 $("add-platform").onclick = () =>
   menu("Add platform", [
+    ...["aircraft","vessel","vehicle"].map((kind,i)=>[["Aircraft","Maritime vessel","Ground vehicle"][i],"Edit UTC waypoints or generate a route.",()=>routeEditor(doc,newId("mobile"),api,apply,placeFacility,kind)]),
     ["Platform presets","Start with a synthetic spacecraft, station or point target.",safe(async()=>presets(await api("example"),doc,apply))],
     [
       "Add from catalog",

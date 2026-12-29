@@ -87,7 +87,35 @@ def engineering_changes(a: dict[str, Any], b: dict[str, Any]) -> list[dict[str, 
             for key in sorted(left.keys() | right.keys()):
                 compare(f"{path}.{key}", left.get(key, missing), right.get(key, missing), pairs)
             return
-        unit = next((u for u in ("km", "deg", "m", "s", "arcsec") if path.endswith("_" + u)), None)
+        unit = next(
+            (
+                u
+                for u in (
+                    "deg_s2",
+                    "deg_s",
+                    "mps",
+                    "mbps",
+                    "mhz",
+                    "dbm",
+                    "dbi",
+                    "db",
+                    "mb",
+                    "wh",
+                    "w",
+                    "um",
+                    "mm",
+                    "ms",
+                    "px",
+                    "km",
+                    "deg",
+                    "m",
+                    "s",
+                    "arcsec",
+                )
+                if path.endswith("_" + u)
+            ),
+            None,
+        )
         changes.append(
             {
                 "field": path,
@@ -110,11 +138,28 @@ def engineering_changes(a: dict[str, Any], b: dict[str, Any]) -> list[dict[str, 
             after.get(pair, missing),
             [pair],
         )
+    compare(
+        "requests",
+        (a["scenario"].get("engineering") or {}).get("requests", {}),
+        (b["scenario"].get("engineering") or {}).get("requests", {}),
+        [],
+    )
     hashes = [r["result"]["input_sha256"] for r in (a, b)]
 
     def values(report: dict[str, Any]) -> dict[str, Any]:
         doc = report["scenario"]
         study = doc["analyses"][report["analysis_id"]]
+        if doc.get("engineering"):
+            from .engineering import bindings
+            from .models import Scenario
+
+            s = Scenario.model_validate(doc)
+            resolved = {"interval": study["interval"] or doc["interval"]}
+            for key, pair in report["pairs"].items():
+                for port, value in bindings(s, pair["sensor"], pair["target"]).items():
+                    ref = report["result"]["steps"][key]["bindings"][port].removeprefix("inputs.")
+                    resolved[ref] = value
+            return resolved
         return {
             "interval": study["interval"] or doc["interval"],
             **{"station_" + k: v["location"] for k, v in doc["facilities"].items()},

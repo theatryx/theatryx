@@ -2,9 +2,9 @@
 
 from collections.abc import Iterator
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from ..contracts import Contract
 from ..mission import Name
@@ -187,9 +187,187 @@ class SourceObject(Contract):
     notes: list[str] = Field(default_factory=list)
 
 
+Positive = Annotated[float, Field(gt=0)]
+Nonnegative = Annotated[float, Field(ge=0)]
+
+
+class Waypoint(Contract):
+    time: UtcTime
+    latitude_deg: float = Field(gt=-90, lt=90)
+    longitude_deg: float = Field(ge=-180, le=180)
+    height_m: Nonnegative
+
+
+class Attitude(Contract):
+    time: UtcTime
+    roll_deg: float = Field(ge=-180, le=180)
+    pitch_deg: float = Field(ge=-90, le=90)
+    yaw_deg: float = Field(ge=-360, le=360)
+
+
+class Power(Contract):
+    capacity_wh: Positive
+    initial_wh: Nonnegative
+    reserve_wh: Nonnegative
+    generation_w: Nonnegative
+    idle_w: Nonnegative
+    generation_profile: list[list[float]] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def limits(self) -> Self:
+        if not self.reserve_wh <= self.initial_wh <= self.capacity_wh:
+            raise ValueError("Check battery reserve, initial charge and capacity")
+        check_curve(self.generation_profile)
+        return self
+
+
+class Storage(Contract):
+    capacity_mb: Positive
+    initial_mb: Nonnegative
+
+    @model_validator(mode="after")
+    def limits(self) -> Self:
+        if self.initial_mb > self.capacity_mb:
+            raise ValueError("Initial storage exceeds capacity")
+        return self
+
+
+def check_curve(rows: list[list[float]], maximum: float | None = None) -> None:
+    previous = -1.0
+    for row in rows:
+        if (
+            len(row) != 2
+            or min(row) < 0
+            or row[0] <= previous
+            or (maximum is not None and row[0] > maximum)
+        ):
+            raise ValueError(
+                "Enter ordered pairs of nonnegative values with strictly increasing first column within range"
+            )
+        previous = row[0]
+
+
+class Region(Contract):
+    allowed: list[list[float]] = Field(default_factory=list, max_length=100)
+    corridor: list[list[float]] = Field(default_factory=list, max_length=100)
+    exclusion: list[list[float]] = Field(default_factory=list, max_length=100)
+
+
+class PlatformProfile(Contract):
+    region: Region | None = None
+    kind: Literal["aircraft", "vessel", "vehicle", "fixed", "spacecraft"] | None = None
+    route: list[Waypoint] = Field(default_factory=list, max_length=2000)
+    attitude: list[Attitude] = Field(default_factory=list, max_length=2000)
+    available: list[Interval] = Field(default_factory=list, max_length=100)
+    horizon: list[list[float]] = Field(default_factory=list, max_length=360)
+    slew_deg_s: Positive | None = None
+    acceleration_deg_s2: Positive | None = None
+    settle_s: Nonnegative = 0
+    max_speed_mps: Positive | None = None
+    max_climb_mps: Positive | None = None
+    max_turn_deg_s: Positive | None = None
+    power: Power | None = None
+    storage: Storage | None = None
+
+    @model_validator(mode="after")
+    def profile(self) -> Self:
+        if bool(self.route) != (self.kind in {"aircraft", "vessel", "vehicle"}):
+            raise ValueError("A mobile platform needs a route and a vehicle type")
+        if self.acceleration_deg_s2 and not self.slew_deg_s:
+            raise ValueError("Specify slew rate with angular acceleration")
+        check_curve(self.horizon, 359.999999)
+        if any(row[1] > 90 for row in self.horizon):
+            raise ValueError("Horizon exceeds 90 degrees")
+        if not self.route and (
+            self.region or self.max_speed_mps or self.max_climb_mps or self.max_turn_deg_s
+        ):
+            raise ValueError("Motion limits and regions require a mobile platform")
+        if self.route:
+            from .routes import validate_route
+
+            validate_route(self)
+        return self
+
+
+class Optics(Contract):
+    focal_mm: Positive
+    pixel_um: Positive
+    width_px: int = Field(gt=0)
+    height_px: int = Field(gt=0)
+    exposure_ms: Positive
+    min_sun_deg: float | None = Field(default=None, ge=-90, le=90)
+    max_smear_px: Positive | None = None
+
+
+class Radio(Contract):
+    frequency_mhz: Positive
+    tx_dbm: float
+    tx_gain_dbi: float
+    rx_gain_dbi: float
+    loss_db: Nonnegative
+    threshold_dbm: float
+    rate_mbps: Positive
+    pattern: list[list[float]] = Field(default_factory=list, max_length=181)
+
+    @model_validator(mode="after")
+    def curve(self) -> Self:
+        check_curve(self.pattern, 180)
+        return self
+
+
+class Instrument(Contract):
+    min_range_km: Nonnegative = 0
+    max_range_km: Positive | None = None
+    tracking_deg_s: Positive | None = None
+    dwell_s: Nonnegative = 0
+    cooldown_s: Nonnegative = 0
+    duty_percent: float = Field(default=100, gt=0, le=100)
+    active_w: Nonnegative = 0
+    data_mbps: Nonnegative = 0
+    optics: Optics | None = None
+    radio: Radio | None = None
+    available: list[Interval] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def limits(self) -> Self:
+        if self.max_range_km and self.min_range_km >= self.max_range_km:
+            raise ValueError("Maximum range must exceed minimum")
+        if self.radio and (self.optics or self.data_mbps):
+            raise ValueError("Use separate sensors for acquisition and transfer")
+        return self
+
+
+class Request(Contract):
+    sensor: Name
+    target: Name
+    duration_s: Positive
+    priority: int = 1
+    earliest: UtcTime | None = None
+    deadline: UtcTime | None = None
+    locked_start: UtcTime | None = None
+    transfer_via: Name | None = None
+    receiver: Name | None = None
+    interruption: Literal["resume", "continuous"] | None = None
+
+    @model_validator(mode="after")
+    def valid(self) -> Self:
+        if any([self.transfer_via, self.receiver, self.interruption]) and not all(
+            [self.transfer_via, self.receiver, self.interruption, self.deadline]
+        ):
+            raise ValueError("Delivery needs radio, receiver, deadline and interruption policy")
+        return self
+
+
+class Engineering(Contract):
+    platforms: dict[Name, PlatformProfile] = Field(default_factory=dict)
+    sensors: dict[Name, Instrument] = Field(default_factory=dict)
+    requests: dict[Name, Request] = Field(default_factory=dict, max_length=100)
+
+
 class Scenario(Contract):
-    scenario_version: Literal["1", "2"]
-    model_version: Literal["1", "2"]
+    scenario_version: Literal["1", "2", "3"]
+    model_version: Literal["1", "2", "3"]
+    engineering: Engineering | None = None
     name: Label
     interval: Interval
     facilities: dict[Name, Facility]
@@ -199,13 +377,57 @@ class Scenario(Contract):
     sources: dict[Name, SourceObject] = Field(default_factory=dict)
     earth_orientation: EarthOrientation | None = None
 
+    @model_serializer(mode="wrap")
+    def portable(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.engineering is None:
+            data.pop("engineering", None)
+        return data
+
     @model_validator(mode="after")
     def references(self) -> Self:
         platforms = self.facilities.keys() | self.satellites.keys()
         ids = [*self.facilities, *self.satellites, *self.sensors, *self.analyses]
         if len(set(ids)) != len(ids):
             raise ValueError("Object IDs must be unique across the scenario")
-        if self.sources and self.scenario_version != "2":
+        advanced = self.scenario_version == "3"
+        if advanced != (self.model_version == "3") or advanced != (self.engineering is not None):
+            raise ValueError(
+                "Engineering inputs require scenario format 3 and observation model 3 together"
+            )
+        if self.engineering:
+            e = self.engineering
+            if not e.platforms.keys() <= platforms or not e.sensors.keys() <= self.sensors.keys():
+                raise ValueError("Unknown engineering platform or sensor")
+            for pid, p in e.platforms.items():
+                if (
+                    pid in self.satellites
+                    and (p.route or p.horizon or p.kind not in (None, "spacecraft"))
+                    or pid in self.facilities
+                    and p.kind == "spacecraft"
+                ):
+                    raise ValueError("Profile incompatible with platform")
+                for rows in (p.route, p.attitude):
+                    stamps = [datetime.fromisoformat(r.time) for r in rows]
+                    if stamps and (
+                        any(a >= b for a, b in zip(stamps, stamps[1:], strict=False))
+                        or stamps[0] > datetime.fromisoformat(self.interval.start)
+                        or stamps[-1] < datetime.fromisoformat(self.interval.end)
+                    ):
+                        raise ValueError(
+                            "Timed profiles must increase strictly and cover the whole scenario"
+                        )
+            for req in e.requests.values():
+                if req.sensor not in self.sensors or req.target not in platforms:
+                    raise ValueError("Unknown request sensor or target")
+                if req.transfer_via and (
+                    req.transfer_via not in self.sensors
+                    or req.receiver not in platforms
+                    or self.sensors[req.transfer_via].platform != self.sensors[req.sensor].platform
+                    or not e.sensors.get(req.transfer_via, Instrument()).radio
+                ):
+                    raise ValueError("Use a radio on the collecting platform and a valid receiver")
+        if self.sources and self.scenario_version == "1":
             raise ValueError("STK inventory requires scenario version 2")
         if self.scenario_version == "1" and (
             self.earth_orientation
@@ -223,7 +445,11 @@ class Scenario(Contract):
             if sensor.target is not None and (
                 sensor.mount.mode != "tracking"
                 or sensor.target not in platforms
-                or (sensor.platform in self.facilities) == (sensor.target in self.facilities)
+                or sensor.target == sensor.platform
+                or (
+                    not advanced
+                    and (sensor.platform in self.facilities) == (sensor.target in self.facilities)
+                )
             ):
                 raise ValueError(f"Sensor {key} requires a compatible tracking target")
         for key, analysis in self.analyses.items():
@@ -246,6 +472,8 @@ class Scenario(Contract):
         satellites = [target for target in analysis.targets if target in self.satellites]
         for sensor in analysis.sensors:
             targets = satellites if self.sensors[sensor].platform in self.facilities else sites
+            if self.engineering:
+                targets = [t for t in analysis.targets if t != self.sensors[sensor].platform]
             for target in targets:
                 if self.sensors[sensor].target in {None, target}:
                     yield sensor, target

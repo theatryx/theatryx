@@ -49,8 +49,9 @@ def test_observed_short_pass():
     diff = compare_runs(old, report)
     assert diff["warnings"] and diff["changed_settings"]
     assert diff["resolution_comparison"] == []
+    assert studio_registry("3").get("studio.engineering_observation").version == "3"
     with pytest.raises(MissionError):
-        studio_registry("3")
+        studio_registry("unknown")
 
 
 @pytest.mark.parametrize("sign", [1, -1, 0], ids=["pass", "gap", "grazing"])

@@ -1,5 +1,7 @@
 # Theatryx Studio
 
+For the development build, see [Engineering studies](STUDIES.md) for the offline library, model 3, motion profiles, payloads, planning, campaigns and limitations. The candidate workflow and models 1 and 2 remain available.
+
 ## Iterate on a study
 
 Choose **Open example**. The toolbar identifies the active analysis even while you inspect another object. Expand **Setup** to check the effective UTC interval, model, pair selection and estimated work. **Configure** opens the analysis in **Properties**. Use the checkboxes or filter a long list and select the visible rows. Expand **Time and calculation settings** to change the interval or numerical resolution. Correct a blocked setup before running. An estimate within the limit does not guarantee valid trajectory data or a successful calculation.

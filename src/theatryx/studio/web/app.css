@@ -762,3 +762,18 @@ button.link {
 
 #retry-tiles { position: absolute; top: 8px; left: 8px; color: #782e13; background: #fff4d9; }
 #map2[hidden] ~ #retry-tiles { display: none; }
+
+#fields .span { grid-column: 1/-1; }
+#fields .fleet-grid { margin: 8px 0; }
+#fields .field textarea { min-width: 0; width: 100%; }
+#fields dl { display: grid; grid-template-columns: 1fr 1fr; }
+#fields dd { text-align: right; font-variant-numeric: tabular-nums; }
+
+#fields .scroll-grid { overflow-x:auto; margin: 12px 0; }
+#fields .scroll-grid td, #fields .scroll-grid th { white-space: nowrap; padding:6px; }
+#fields .scroll-grid td { font-variant-numeric:tabular-nums; }
+#fields .chooser small { overflow-wrap:anywhere; }
+#fields .field select { max-width:100%; min-width:0; }
+#fields .field { min-width:0; }
+#fields .fleet-grid[hidden] { display:none; }
+.scenario-bar { flex-wrap: wrap; }

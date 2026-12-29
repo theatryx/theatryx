@@ -1,5 +1,11 @@
 # Changes
 
+## In development · Studio engineering studies
+
+- Add offline tutorials and trade studies, editable platform and sensor presets, and seeded local variants.
+- Add opt-in scenario and observation model 3 for moving platforms, attitude, directional masks, operating limits, detector estimates and radio contacts.
+- Add manual and heuristic planning, energy and storage histories, and deadline-based delivery. See [model limits and replay](docs/STUDIES.md).
+
 ## 0.0.2 candidate · unpublished
 
 Install the optional Studio dependencies with the [candidate wheel](README.md#try-studio-from-source). This version preserves mission format 1, package interface 1, the 0.0.1 sampled calculation versions and Studio scenario formats 1 and 2. It keeps virtual environment paths in desktop launchers, reports the estimated evaluation limit, handles an absent YAML node and shuts down Studio without discarding active dialog controls.

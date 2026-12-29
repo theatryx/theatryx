@@ -61,6 +61,123 @@ _LIBRARY = [
         "Activate the second plane of three nadir sensors.",
         "Look for additional coverage and check whether the longest gap changes.",
     ),
+    (
+        "agile",
+        "Trade study",
+        "Spacecraft",
+        "Agile imaging",
+        "Can the payload keep up?",
+        "Increase maximum tracking rate from 0.05 to 1°/s.",
+        "Compare usable and geometric windows.",
+    ),
+    (
+        "optical",
+        "Tutorial",
+        "Spacecraft",
+        "Optical payload selection",
+        "How does focal length affect sampling?",
+        "Double focal length from 50 to 100 mm.",
+        "Compare normal-plane sampling and image width at the same UTC.",
+    ),
+    (
+        "horizon",
+        "Trade study",
+        "Station",
+        "Directional obstruction",
+        "Which passes cross a blocked sector?",
+        "Raise the northern skyline to 60°.",
+        "Inspect the mask, azimuth and elevation margins.",
+    ),
+    (
+        "aircraft",
+        "Tutorial",
+        "Aircraft",
+        "Airborne survey",
+        "When is the site under the aircraft?",
+        "Double survey height from 1 to 2 km.",
+        "Compare window duration and sample size.",
+    ),
+    (
+        "vessel",
+        "Trade study",
+        "Vessel",
+        "Maritime observation",
+        "Does the sailing time matter?",
+        "Delay departure one hour.",
+        "Compare access to the moving vessel.",
+    ),
+    (
+        "vehicle",
+        "Tutorial",
+        "Vehicle",
+        "Mobile ground tracker",
+        "Does a stop improve access?",
+        "Wait at the starting point before moving.",
+        "Inspect the route and tracking windows.",
+    ),
+    (
+        "crosslink",
+        "Tutorial",
+        "Spacecraft",
+        "Spacecraft crosslink",
+        "When does Earth obstruct a link?",
+        "Increase orbital separation from 10° to 100°.",
+        "Inspect Earth clearance and potential radio capacity.",
+    ),
+    (
+        "contact",
+        "Trade study",
+        "Vehicle",
+        "Vehicle contact",
+        "How does range change contact duration?",
+        "Double maximum range from 2 to 4 km.",
+        "Compare usable time at the route crossing.",
+    ),
+    (
+        "competing",
+        "Tutorial",
+        "Spacecraft",
+        "Competing requests",
+        "Which collection should run first?",
+        "Reverse the priority order and open Planner.",
+        "Inspect accepted requests and conflicts.",
+    ),
+    (
+        "power",
+        "Trade study",
+        "Spacecraft",
+        "Power-constrained mission",
+        "Can the acquisition preserve battery reserve?",
+        "Increase initial charge from 5 to 15 Wh.",
+        "Check the energy balance in Planner.",
+    ),
+    (
+        "storage",
+        "Trade study",
+        "Spacecraft",
+        "Storage-constrained mission",
+        "Will the data fit?",
+        "Raise onboard capacity from 10 to 100 MB.",
+        "Check storage in Planner.",
+    ),
+    (
+        "delivery",
+        "Trade study",
+        "Station",
+        "Downlink station selection",
+        "Which receiver meets the deadline?",
+        "Move the receiving station east.",
+        "Compare delivered MB, link margin and completion UTC.",
+    ),
+    (
+        "campaign",
+        "Tutorial",
+        "Station",
+        "Randomized mission campaign",
+        "Does the conclusion survive a different mask?",
+        "Generate seeded mask variants, then repeat with a 20° baseline.",
+        "Inspect coverage percentiles and failures.",
+    ),
 ]
 
 
@@ -142,4 +259,133 @@ def example(key: str, variant: bool = False) -> Scenario:
             Scenario.model_validate(d), "Revisit", design, sensor_half_angle_deg=55
         ).model_dump()
         d["analyses"]["opportunities"]["sensors"] = list(d["sensors"])[: 6 if variant else 3]
+    else:
+        configure(d, key, variant)
     return Scenario.model_validate(d)
+
+
+def configure(d: dict[str, Any], key: str, v: bool) -> None:
+    from copy import deepcopy
+
+    d.update(scenario_version="3", model_version="3")
+    p: dict[str, Any] = {}
+    sensors: dict[str, Any] = {}
+    requests: dict[str, Any] = {}
+    d["engineering"] = dict(platforms=p, sensors=sensors, requests=requests)
+    a = d["analyses"]["opportunities"]
+    a.update(sensors=["camera"], targets=["coast"])
+    coast = d["facilities"]["coast"]
+    camera = d["sensors"]["camera"]
+    radio = dict(
+        frequency_mhz=2200,
+        tx_dbm=40,
+        tx_gain_dbi=15,
+        rx_gain_dbi=30,
+        loss_db=3,
+        threshold_dbm=-110,
+        rate_mbps=5,
+    )
+    optics = dict(
+        focal_mm=100 if key == "optical" and v else 50,
+        pixel_um=5,
+        width_px=6000,
+        height_px=4000,
+        exposure_ms=0.1,
+    )
+
+    def mobile(name: str, kind: str, points: list[tuple[str, float, float, float]]) -> None:
+        site = deepcopy(coast)
+        site.update(name=name.title(), minimum_elevation_deg=0)
+        site["location"].update(
+            latitude_deg=points[0][1], longitude_deg=points[0][2], ellipsoid_height_m=points[0][3]
+        )
+        d["facilities"][name] = site
+        p[name] = dict(
+            kind=kind,
+            route=[
+                dict(time="2025-01-01T" + t + "Z", latitude_deg=lat, longitude_deg=lon, height_m=h)
+                for t, lat, lon, h in points
+            ],
+        )
+
+    if key == "agile":
+        sensors["camera"] = dict(tracking_deg_s=1 if v else 0.05, dwell_s=5)
+    elif key == "optical":
+        sensors["camera"] = dict(optics=optics)
+    elif key == "horizon":
+        p["coast"] = dict(horizon=[[0, 60 if v else 5], [90, 5], [270, 5]])
+        a.update(sensors=["telescope"], targets=["surveyor"])
+    elif key in ("aircraft", "contact"):
+        d["interval"]["end"] = "2025-01-01T00:10:00Z"
+        a["settings"].update(sample_step_s=1, search_step_s=1)
+        if key == "aircraft":
+            h = 2000 if v else 1000
+            mobile("aircraft", "aircraft", [("00:00:00", 32, -62.2, h), ("00:10:00", 32, -61.8, h)])
+            camera.update(platform="aircraft")
+            camera["mount"].update(tilt_deg=180, mode="fixed", steering_limit_deg=0)
+            sensors["camera"] = dict(optics=optics)
+        else:
+            mobile("van", "vehicle", [("00:00:00", 32, -62.05, 10), ("00:10:00", 32, -61.95, 10)])
+            mobile("rover", "vehicle", [("00:00:00", 32.01, -62, 10), ("00:10:00", 32.01, -62, 10)])
+            camera.update(platform="van", name="Mobile terminal")
+            camera["mount"].update(steering_limit_deg=120)
+            a.update(targets=["rover"])
+            sensors["camera"] = dict(radio=radio, max_range_km=4 if v else 2)
+    elif key in ("vessel", "vehicle"):
+        mobile(
+            key,
+            key,
+            [
+                ("00:00:00", 32, -62, 10),
+                ("01:00:00", 32, -62 if v else -61.6, 10),
+                ("03:00:00", 32, -60.8, 10),
+            ],
+        )
+        if key == "vessel":
+            a.update(targets=["vessel"])
+        else:
+            d["sensors"]["telescope"]["platform"] = "vehicle"
+            a.update(sensors=["telescope"], targets=["surveyor"])
+    elif key == "crosslink":
+        sat = deepcopy(d["satellites"]["surveyor"])
+        sat["name"] = "Relay"
+        sat["orbit"]["mean_anomaly_deg"] = 130 if v else 40
+        d["satellites"]["relay"] = sat
+        a.update(targets=["relay"])
+        camera.update(name="Crosslink transmitter")
+        camera["mount"].update(steering_limit_deg=120)
+        sensors["camera"] = dict(radio=radio)
+    elif key == "campaign":
+        coast["minimum_elevation_deg"] = 20 if v else 5
+    else:
+        sensors["camera"] = dict(data_mbps=8, active_w=360, dwell_s=10)
+        platform = p["surveyor"] = dict(
+            slew_deg_s=5,
+            settle_s=1,
+            storage=dict(initial_mb=0, capacity_mb=100),
+            power=dict(capacity_wh=15, initial_wh=15, reserve_wh=4, generation_w=1, idle_w=1),
+        )
+        req = requests["survey"] = dict(sensor="camera", target="coast", duration_s=60, priority=2)
+        if key == "competing":
+            sensors["camera"]["cooldown_s"] = 10800
+            requests["repeat"] = {**req, "priority": 3 if v else 1}
+        elif key == "power":
+            platform["power"]["initial_wh"] = 15 if v else 5
+        elif key == "storage":
+            platform["storage"]["capacity_mb"] = 100 if v else 10
+        elif key == "delivery":
+            site = deepcopy(coast)
+            site.update(name="Downlink station")
+            if v:
+                site["location"].update(latitude_deg=40, longitude_deg=20)
+            d["facilities"]["receiver"] = site
+            d["sensors"]["downlink"] = {**camera, "name": "Radio", "target": "receiver"}
+            camera["target"] = "coast"
+            sensors["downlink"] = dict(radio=radio)
+            a.update(sensors=["camera", "downlink"], targets=["coast", "receiver"])
+            req.update(
+                transfer_via="downlink",
+                receiver="receiver",
+                deadline="2025-01-01T00:10:00Z",
+                interruption="resume",
+            )

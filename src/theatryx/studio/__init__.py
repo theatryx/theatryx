@@ -18,11 +18,17 @@ from .constellations import WALKER, WalkerDesign, WalkerLayout
 from .coverage import COVERAGE
 from .models import MAX_SCENE_SATELLITES, ConstellationMember, Mount, Orbit, Scenario, Sensor
 from .reports import COMPARE
+from .routes import generate_route
 from .stk import apply_stk, preview_stk
 from .studies import example, examples
+from .variants import campaign, generate
 
 __all__ = [
     "examples",
+    "generate",
+    "generate_route",
+    "campaign",
+    "plan",
     "example",
     "Catalog",
     "Selection",
@@ -39,6 +45,13 @@ __all__ = [
     "scene_paths",
     "studio_registry",
 ]
+
+
+def plan(report: dict[str, Any], goal: str = "priority") -> dict[str, Any]:
+    """Schedule the opportunities in a completed engineering analysis."""
+    from .planning import plan as execute
+
+    return execute(report, goal)
 
 
 def read_scenario(raw: bytes) -> Scenario:
@@ -65,7 +78,7 @@ def scenario_yaml(scenario: Scenario) -> str:
 
 def studio_registry(model_version: str = "1") -> Registry:
     """Register one explicitly selected observation model. Playback stays at version 1."""
-    if model_version not in {"1", "2"}:
+    if model_version not in {"1", "2", "3"}:
         raise MissionError("version_mismatch", "Unknown observation model version")
     try:
         from .footprint import FOOTPRINT
@@ -77,7 +90,18 @@ def studio_registry(model_version: str = "1") -> Registry:
         ) from exc
     registry = builtin_registry()
     registry.register(PATH)
-    if model_version == "2":
+    if model_version == "3":
+        from .engineering import ADVANCED, PROFILE
+        from .performance import OPTICS, RADIO
+        from .planning import PLANNER, RESOURCES
+
+        registry.register(RADIO)
+        registry.register(OPTICS)
+        registry.register(PLANNER)
+        registry.register(RESOURCES)
+        registry.register(PROFILE)
+        registry.register(ADVANCED)
+    elif model_version == "2":
         rule = ("Search and sample times jointly bracket event transitions.",)
         registry.register(
             replace(
@@ -150,7 +174,7 @@ def add_constellation(
     layout = WalkerLayout.model_validate(result["steps"]["layout"]["output"])
     prefix = "fleet_" + hashlib.sha256(name.encode()).hexdigest()[:12]
     data = scenario.model_dump()
-    data["scenario_version"] = "2"
+    data["scenario_version"] = "3" if scenario.engineering else "2"
     occupied = set().union(
         scenario.facilities,
         scenario.satellites,
@@ -242,6 +266,13 @@ def _preflight(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
                 "Shorten the interval or select fewer pairs. Increasing time steps can miss events.",
             )
         pairs.append(pair)
+    if scenario.engineering:
+        evaluations_per_pair += sum(
+            len(p.route) + len(p.attitude) + 2 * len(p.available)
+            for p in scenario.engineering.platforms.values()
+        ) + sum(2 * len(i.available) for i in scenario.engineering.sensors.values())
+        if evaluations_per_pair * len(pairs) > MAX_EVALUATIONS:
+            raise MissionError("analysis_size", "Reduce timed profiles, interval or pair count.")
     if not pairs:
         raise MissionError("empty_analysis", "Select a sensor and a platform of the opposite type")
     return {
@@ -268,6 +299,27 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
     identities = {}
     for index, (sensor_id, target) in enumerate(plan["pairs"]):
         sensor = scenario.sensors[sensor_id]
+        if scenario.engineering:
+            from .engineering import bindings
+
+            key = f"pair_{index + 1}"
+            identities[key] = {"sensor": sensor_id, "target": target}
+            ports = {"interval": "inputs.interval"}
+            for port, value in bindings(scenario, sensor_id, target).items():
+                ref = (
+                    port
+                    + "_"
+                    + ({"observer": sensor.platform, "target": target, "payload": sensor_id}[port])
+                )
+                inputs[ref] = value
+                ports[port] = "inputs." + ref
+            steps[key] = Step(
+                package="studio.engineering_observation",
+                version="3",
+                inputs=ports,
+                parameters=analysis.settings.model_dump(),
+            )
+            continue
         ground = sensor.platform in scenario.facilities
         station_id, orbit_id = (sensor.platform, target) if ground else (target, sensor.platform)
         station = scenario.facilities[station_id]
@@ -311,7 +363,7 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
     orbits = {
         key: orbit_evidence(sat.orbit, interval)
         for key, sat in scenario.satellites.items()
-        if f"orbit_{key}" in inputs
+        if f"orbit_{key}" in inputs or f"observer_{key}" in inputs or f"target_{key}" in inputs
     }
     warnings: list[str] = []
     windows: dict[str, list[dict[str, str]] | None] = dict.fromkeys(analysis.targets)
@@ -319,8 +371,8 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
         target = pair["target"]
         output = evidence["steps"][key]["output"]
         step = evidence["steps"][key]
-        info = orbits[step["bindings"]["orbit"].removeprefix("inputs.orbit_")]
         if step["package"] == "studio.source_observation":
+            info = orbits[step["bindings"]["orbit"].removeprefix("inputs.orbit_")]
             step["assumptions"] = [info["basis"], *step["assumptions"][1:]]
             step["limitations"] = [
                 info["limits"],
@@ -334,7 +386,7 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
             warnings.append(
                 f"{pair['sensor']} to {target}: a short window is near the boundary tolerance. Refine before interpreting grazing contacts."
             )
-        if sample_conflict(output, analysis.settings.tolerance_s):
+        if not scenario.engineering and sample_conflict(output, analysis.settings.tolerance_s):
             warnings.append(
                 f"{pair['sensor']} to {target}: samples contradict windows. Coverage is unreliable. Reduce search spacing or choose observation model 2."
             )
@@ -374,8 +426,13 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
 
 
 def scene_paths(scenario: Scenario) -> dict[str, Any]:
-    registry = studio_registry()
-    if not scenario.satellites:
+    registry = studio_registry(scenario.model_version)
+    mobile = (
+        {k: v for k, v in scenario.engineering.platforms.items() if v.route}
+        if scenario.engineering
+        else {}
+    )
+    if not scenario.satellites and not mobile:
         return {}
     if len(scenario.satellites) > MAX_SCENE_SATELLITES:
         raise MissionError(
@@ -383,6 +440,17 @@ def scene_paths(scenario: Scenario) -> dict[str, Any]:
         )
     inputs = {"interval": scenario.interval.model_dump()}
     steps = {}
+    for key, profile in mobile.items():
+        inputs[f"mobile_{key}"] = {
+            "body": scenario.facilities[key].model_dump(),
+            "orientation": None,
+            "profile": profile.model_dump(),
+        }
+        steps[key] = Step(
+            package="studio.motion_profile",
+            version="1",
+            inputs={"endpoint": f"inputs.mobile_{key}", "interval": "inputs.interval"},
+        )
     for key, satellite in scenario.satellites.items():
         extended = not isinstance(satellite.orbit, Orbit) or scenario.earth_orientation is not None
         inputs[f"orbit_{key}"] = (

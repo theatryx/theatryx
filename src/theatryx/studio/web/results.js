@@ -240,6 +240,13 @@ export function resultPanel(api, safe, download, inspect, open) {
       (view === "Compare" && diff ? "" : warnings(report)) +
       (view === "Compare" ? comparison() : view === "Overview" ? overview(report) : events());
     body.innerHTML = message + content;
+    if(report?.scenario.engineering && view==="Overview"){
+      body.insertAdjacentHTML("beforeend","<h3>Engineering constraints</h3><p>Open a time in Geometry to inspect values and signed margins.</p>"+
+        Object.entries(report.pairs).map(([key,p])=>{
+          const o=report.result.steps[key].output,total=ws=>ws.reduce((n,w)=>n+w.duration_s,0).toFixed(2);
+          return "<p>"+esc(pairName(report.scenario,p))+" · Geometric "+total(o.geometric_windows)+" s · Usable "+total(o.windows)+" s"+(o.capacity_mb==null?"":" · Potential "+o.capacity_mb.toFixed(2)+" MB")+"</p>";
+        }).join(""));
+    }
     if (view === "Run history") history();
     if ($("result-filter")) $("result-filter").onchange = (e) => {
       filters[view] = e.target.value;
@@ -266,6 +273,11 @@ export function resultPanel(api, safe, download, inspect, open) {
       const pair = report.pairs[b.dataset.pair];
       const utc = b.dataset.time || report.result.steps[b.dataset.pair].output.windows[b.dataset.window].start;
       if (!inspect(utc, pair?.sensor, pair?.target || b.dataset.gap)) return;
+      const sample=report.result.steps[b.dataset.pair]?.output.samples[b.dataset.sample];
+      if(sample?.metrics){
+        const list=values=>'<dl>'+Object.entries(values).map(([k,v])=>'<dt>'+esc(k.replaceAll("_"," "))+'</dt><dd>'+esc(Number(v.toPrecision(7)))+'</dd>').join("")+'</dl>';
+        modal(sample.observable?"Feasible sample":"Why unavailable?",'<p>'+esc(utc)+" · "+esc(sample.limiting_constraint)+'</p><h3>Signed margins</h3><small>Negative values indicate failed constraints.</small>'+list(sample.margins)+'<h3>Calculated values</h3>'+list(sample.metrics));
+      }
       for (const node of body.querySelectorAll("[data-time], .track button")) {
         const same = node.dataset.pair === b.dataset.pair && node.dataset.window === b.dataset.window &&
           node.dataset.gap === b.dataset.gap && (b.dataset.window != null || node.dataset.time === utc);

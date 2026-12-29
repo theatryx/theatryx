@@ -35,6 +35,18 @@ def _parser() -> argparse.ArgumentParser:
     listing_examples.add_argument("id", nargs="?")
     listing_examples.add_argument("--output", type=Path)
     listing_examples.add_argument("--variant", action="store_true")
+    route = actions.add_parser("route", help="Generate a bounded route from a JSON specification")
+    route.add_argument("spec", type=Path)
+    for op in ("plan", "variants", "campaign"):
+        tool = actions.add_parser(op)
+        tool.add_argument("path", type=Path)
+        if op != "variants":
+            tool.add_argument("--analysis", required=True)
+            tool.add_argument("--goal", default="priority")
+        if op != "plan":
+            tool.add_argument("--spec", type=Path, required=True)
+        if op == "campaign":
+            tool.add_argument("--preview", action="store_true")
     cat = actions.add_parser("catalog", help="Search public catalogs or apply reviewed records")
     cat.add_argument("--library", type=Path, default=Path.home() / ".theatryx" / "studio")
     ops = cat.add_subparsers(dest="catalog_action", required=True)
@@ -138,7 +150,32 @@ def main(argv: list[str] | None = None) -> int:
             from .studio import load_scenario, run_analysis
             from .studio.server import Library
 
-            if args.operation == "examples":
+            if args.operation in {"plan", "variants", "campaign", "route"}:
+                from .mission import MAX_BYTES, parse_document
+                from .studio import campaign, generate, generate_route, plan
+
+                spec = {}
+                if args.operation != "plan":
+                    with args.spec.open("rb") as f:
+                        spec = parse_document(f.read(MAX_BYTES + 1))
+                    if not isinstance(spec, dict):
+                        raise ValueError("Supply a mapping of generation settings")
+                if args.operation == "route":
+                    result = generate_route(spec).model_dump()
+                elif args.operation == "variants":
+                    result = generate(load_scenario(args.path), spec)
+                elif args.operation == "campaign":
+                    result = campaign(
+                        load_scenario(args.path), args.analysis, spec, args.goal, args.preview
+                    )
+                else:
+                    report = run_analysis(load_scenario(args.path), args.analysis)
+                    result = {
+                        "scenario": report["scenario"],
+                        "analysis": args.analysis,
+                        "plan": plan(report, args.goal),
+                    }
+            elif args.operation == "examples":
                 from .studio import example, examples, scenario_yaml
 
                 if args.id is None and not args.output and not args.variant:
