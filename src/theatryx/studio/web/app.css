@@ -196,7 +196,9 @@ dialog footer,
   padding: 14px 18px;
   border-left: 4px solid var(--green);
 }
-.example-bar button { margin-left: auto; }
+.example-bar #example { margin-left: auto; }
+#fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#fields p { overflow-wrap: anywhere; }
 .saved {
   border-top: 1px solid var(--line);
   padding-top: 22px;

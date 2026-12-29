@@ -282,6 +282,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(self.library.run(path.removeprefix("/api/runs/")))
             except ValueError as exc:
                 self.reply({"error": str(exc)}, 404)
+        elif path == "/api/examples":
+            from .studies import examples
+
+            self.reply(examples())
         elif path == "/api/example":
             self.reply(
                 read_scenario(resource.joinpath("example.scenario.yaml").read_bytes()).model_dump()
@@ -308,6 +312,7 @@ class Handler(BaseHTTPRequestHandler):
                 "index.html",
                 "app.css",
                 "app.js",
+                "studies.js",
                 "map.js",
                 "forms.js",
                 "import.js",
@@ -464,6 +469,18 @@ class Handler(BaseHTTPRequestHandler):
                 if len(merged.model_dump_json().encode()) > MAX_BYTES:
                     raise ValueError("Imported scenario exceeds 4 MiB")
                 self.reply(merged.model_dump())
+                return
+            if action == "/api/examples":
+                from .studies import example
+
+                base = example(data["id"])
+                self.reply(
+                    {
+                        "base": base.model_dump(),
+                        "variant": example(data["id"], True).model_dump(),
+                        "plan": _preflight(base, "opportunities"),
+                    }
+                )
                 return
             if action == "/api/import":
                 self.reply(read_scenario(data["text"].encode("utf-8")).model_dump())

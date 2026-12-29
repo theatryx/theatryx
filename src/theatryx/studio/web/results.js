@@ -4,7 +4,7 @@ import { comparisonHtml, runActions, nextWindows } from "./runs.js";
 const views = ["Overview", "Windows", "Gaps", "Geometry", "Compare", "Run history"];
 const seconds = n => n == null ? "—" : n.toFixed(6);
 const angle = n => n == null ? "—" : n.toFixed(3);
-const label = (s, id) => (s.facilities[id] || s.satellites[id] || s.sensors[id])?.name || id;
+const label = (s, id) => Object.hasOwn(s.sensors,id) ? s.sensors[id].name+" · "+(s.facilities[s.sensors[id].platform]||s.satellites[s.sensors[id].platform])?.name : (s.facilities[id] || s.satellites[id])?.name || id;
 const pairName = (s, p) => label(s, p.sensor) + " → " + label(s, p.target);
 const stamp = value => value.replace("T", " ");
 const warnings = r => (r.warnings || []).map(w => `<p class="warn">${esc(w)}</p>`).join("");

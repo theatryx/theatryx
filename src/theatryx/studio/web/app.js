@@ -24,6 +24,8 @@ import { savedRuns } from "./runs.js";
 import { resultPanel } from "./results.js";
 import { setupWorkspace } from "./workspace.js";
 
+import { browse, guide, presets } from "./studies.js";
+
 let doc = null,
   libraryId = null,
   revision = null,
@@ -143,6 +145,7 @@ function stop() {
   $("play").setAttribute("aria-label", "Play scenario");
 }
 function openDoc(d, id = null, rev = null, initial = null) {
+  $("guide").hidden = true;
   $("notice").hidden = true;
   stop();
   cancelPlace();
@@ -882,6 +885,12 @@ $("new").onclick = () => {
     true,
   );
 };
+$("browse").onclick = safe(() => browse(api, study => {
+  openDoc(structuredClone(study.base),null,null,study.analysis);
+  $("guide").hidden=false;
+  $("guide").onclick=()=>guide(study,doc,apply);
+  notify("Run and pin a baseline. Open Study guide to preview the variation.");
+}));
 $("example").onclick = safe(async () =>
   openDoc(await api("example"), null, null, "opportunities"),
 );
@@ -896,6 +905,7 @@ $("scenario-edit").onclick = () =>
   scenarioForm(doc, (v) => apply({ ...doc, ...v }, selected), false);
 $("add-platform").onclick = () =>
   menu("Add platform", [
+    ["Platform presets","Start with a synthetic spacecraft, station or point target.",safe(async()=>presets(await api("example"),doc,apply))],
     [
       "Add from catalog",
       "Search CelesTrak satellites and CEOS instruments.",

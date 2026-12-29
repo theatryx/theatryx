@@ -29,6 +29,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     scenario = commands.add_parser("scenario", help="Execute a saved Studio analysis")
     actions = scenario.add_subparsers(dest="operation", required=True)
+    listing_examples = actions.add_parser(
+        "examples", help="List packaged studies or copy one to a new file"
+    )
+    listing_examples.add_argument("id", nargs="?")
+    listing_examples.add_argument("--output", type=Path)
+    listing_examples.add_argument("--variant", action="store_true")
     cat = actions.add_parser("catalog", help="Search public catalogs or apply reviewed records")
     cat.add_argument("--library", type=Path, default=Path.home() / ".theatryx" / "studio")
     ops = cat.add_subparsers(dest="catalog_action", required=True)
@@ -132,7 +138,21 @@ def main(argv: list[str] | None = None) -> int:
             from .studio import load_scenario, run_analysis
             from .studio.server import Library
 
-            if args.operation == "catalog":
+            if args.operation == "examples":
+                from .studio import example, examples, scenario_yaml
+
+                if args.id is None and not args.output and not args.variant:
+                    result = examples()
+                elif args.id and args.output:
+                    text = scenario_yaml(example(args.id, args.variant))
+                    with args.output.open("x", encoding="utf-8") as stream:
+                        stream.write(text)
+                    result = {"created": str(args.output), "analysis": "opportunities"}
+                else:
+                    raise MissionError(
+                        "example_options", "Supply an example ID with --output to copy a study."
+                    )
+            elif args.operation == "catalog":
                 from .studio import Catalog, Selection, apply_catalog, scenario_yaml
 
                 catalog = Catalog(args.library)

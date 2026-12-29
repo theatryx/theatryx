@@ -19,8 +19,11 @@ from .coverage import COVERAGE
 from .models import MAX_SCENE_SATELLITES, ConstellationMember, Mount, Orbit, Scenario, Sensor
 from .reports import COMPARE
 from .stk import apply_stk, preview_stk
+from .studies import example, examples
 
 __all__ = [
+    "examples",
+    "example",
     "Catalog",
     "Selection",
     "apply_catalog",
