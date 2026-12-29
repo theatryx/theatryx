@@ -133,6 +133,7 @@ def main():
                     page.get_by_role("dialog").get_by_role("button", name=name, exact=True).click()
                     expect(page.locator("#dialog")).not_to_be_visible()
 
+                expect(page.locator("#saved-list .empty")).to_be_visible()
                 shot("library")
                 button("＋ New scenario").click()
                 page.get_by_label("Name", exact=True).fill("Browser study")
@@ -438,10 +439,13 @@ def main():
                 assert json.loads(replay.value.path().read_text()) == baseline
                 assert not errors, errors
                 button("File ▾").click()
-                button("Stop Studio").click()
+                page.get_by_role("button", name="Stop Studio").click()
                 button("Stop server").click()
-                expect(page.locator("body")).to_contain_text("Studio has stopped")
+                expect(page.get_by_text("Studio has stopped.", exact=False)).to_be_visible()
+                expect(page.locator("#editor")).to_be_hidden()
+                expect(page.get_by_role("dialog")).not_to_be_visible()
                 assert server.wait(timeout=10) == 0
+                assert not errors, errors
                 assert not external, external
                 browser.close()
                 print(
@@ -449,9 +453,9 @@ def main():
                 )
         except Exception:
             if "notices" in locals():
-                print("Last browser errors and notices", errors, notices[-6:])
+                print("Last browser errors and notices", ascii(errors), ascii(notices[-6:]))
                 if "state" in locals():
-                    print("Last action", state)
+                    print("Last action", ascii(state))
             print(
                 "Server process",
                 server.poll(),

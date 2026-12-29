@@ -239,7 +239,9 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
             or (index + 1) * evaluations_per_pair > MAX_EVALUATIONS
         ):
             raise MissionError(
-                "analysis_size", "Shorten the interval, increase the steps, or select fewer pairs"
+                "analysis_size",
+                f"This analysis exceeds the limit of {MAX_EVALUATIONS:,} estimated evaluations. "
+                "Shorten the interval or select fewer pairs. Increasing time steps can miss events.",
             )
         sensor = scenario.sensors[sensor_id]
         ground = sensor.platform in scenario.facilities

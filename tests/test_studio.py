@@ -2,6 +2,8 @@ import json
 import threading
 import urllib.error
 import urllib.request
+import uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from importlib.resources import files
 
@@ -10,7 +12,7 @@ from pydantic import ValidationError
 
 from theatryx import MissionError
 from theatryx.cli import main
-from theatryx.studio import Scenario, read_scenario, run_analysis
+from theatryx.studio import Scenario, read_scenario, run_analysis, scenario_yaml
 from theatryx.studio.server import Library, create_server
 
 
@@ -103,3 +105,108 @@ def test_http_contract(tmp_path, source):
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@pytest.mark.parametrize(("format_version", "model"), [("1", "1"), ("2", "1"), ("2", "2")])
+def test_recover_draft_and_replay_named_snapshot(tmp_path, source, capsys, format_version, model):
+    data = read_scenario(source).model_dump()
+    data.update(scenario_version=format_version, model_version=model)
+    data["interval"]["end"] = "2025-01-01T00:10:00Z"
+    original = Scenario.model_validate(data)
+    library = Library(tmp_path)
+    saved = library.save(original, None, None)
+    report = run_analysis(original, "opportunities")
+    key = library.record(None, report)
+    library.name_run(key, "Before editing")
+    with pytest.raises(ValueError, match="already named"):
+        library.name_run(key, "Rename")
+
+    data["facilities"]["coast"]["minimum_elevation_deg"] = 20
+    edited = Scenario.model_validate(data)
+    draft = uuid.uuid4().hex
+    library.draft(draft, 2, edited)
+    library.draft(draft, 1, original)
+    reopened = Library(tmp_path)
+    recovered = Scenario.model_validate(reopened.open_draft(draft))
+    assert recovered == edited
+    assert reopened.open(saved["id"])["scenario"] == original.model_dump()
+    reopened.save(recovered, saved["id"], saved["revision"])
+    with pytest.raises(MissionError) as conflict:
+        library.save(original, saved["id"], saved["revision"])
+    assert conflict.value.code == "save_conflict"
+    assert reopened.open(saved["id"])["scenario"] == recovered.model_dump()
+    assert reopened.run(key) == report
+
+    bundle = tmp_path / "snapshot.zip"
+    assert (
+        main(
+            [
+                "scenario",
+                "export-run",
+                key,
+                "--format",
+                "zip",
+                "--output",
+                str(bundle),
+                "--library",
+                str(tmp_path),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    with zipfile.ZipFile(bundle) as archive:
+        assert set(archive.namelist()) == {
+            "scenario.yaml",
+            "run.json",
+            "observations.csv",
+            "observations.html",
+        }
+        evidence = json.loads(archive.read("run.json"))
+        replay = tmp_path / "isolated.yaml"
+        replay.write_bytes(archive.read("scenario.yaml"))
+    assert evidence == report
+    assert read_scenario(replay.read_bytes()) == original
+    assert main(["scenario", "run", str(replay), "--analysis", evidence["analysis_id"]]) == 0
+    assert json.loads(capsys.readouterr().out) == evidence
+    assert {s["version"] for s in evidence["result"]["steps"].values()} == {model}
+
+
+def test_oversized_analysis_explains_limit_without_saving(tmp_path, source, capsys):
+    data = read_scenario(source).model_dump()
+    data["analyses"]["opportunities"]["settings"]["sample_step_s"] = 0.1
+    study = Scenario.model_validate(data)
+    with pytest.raises(MissionError) as error:
+        run_analysis(study, "opportunities")
+    assert error.value.code == "analysis_size"
+    assert "200,000" in str(error.value) and "fewer pairs" in str(error.value)
+    path = tmp_path / "large.yaml"
+    path.write_text(scenario_yaml(study), encoding="utf-8")
+    library = tmp_path / "unused"
+    assert (
+        main(
+            [
+                "scenario",
+                "run",
+                str(path),
+                "--analysis",
+                "opportunities",
+                "--library",
+                str(library),
+                "--save-as",
+                "Too large",
+            ]
+        )
+        == 1
+    )
+    output = capsys.readouterr()
+    assert not output.out and not library.exists()
+    assert json.loads(output.err)["error"] == error.value.as_dict()
+
+
+@pytest.mark.parametrize("replacement", [b"", b'model_version: "99"'])
+def test_missing_or_unknown_model_rejected(source, replacement):
+    with pytest.raises(MissionError) as error:
+        read_scenario(source.replace(b'model_version: "1"', replacement))
+    assert error.value.code == "invalid_scenario"
+    assert "model_version" in str(error.value)

@@ -26,7 +26,9 @@ def test_observed_short_pass():
     a["settings"]["sample_step_s"] = 1
     old = run_analysis(Scenario.model_validate(data), "opportunities")
     assert old["warnings"] and b"Coverage is unreliable" in artifact(old, "html")[1]
-    assert old["result"]["steps"]["pair_1"]["output"]["windows"] == []
+    old_output = old["result"]["steps"]["pair_1"]["output"]
+    assert old_output["windows"] == []
+    assert sum(s["observable"] for s in old_output["samples"]) == 9
     a["settings"]["search_step_s"] = 1
     finer = run_analysis(Scenario.model_validate(data), "opportunities")
     (row,) = compare_runs(old, finer)["resolution_comparison"]
@@ -43,7 +45,7 @@ def test_observed_short_pass():
     assert len(report["result"]["environment"]["theatryx_python_sha256"]) == 64
     assert sum(s["observable"] for s in step["output"]["samples"]) == 9
     (window,) = step["output"]["windows"]
-    assert window["duration_s"] == pytest.approx(8.5625, abs=0.1)
+    assert window["duration_s"] == 8.5625
     diff = compare_runs(old, report)
     assert diff["warnings"] and diff["changed_settings"]
     assert diff["resolution_comparison"] == []

@@ -1048,8 +1048,17 @@ $("file-menu").onclick = () =>
           "Stop server",
           async () => {
             await api("stop", {});
-            document.body.textContent =
-              "Studio has stopped. You can close this tab.";
+            // Let the dialog finish submitting and pending renders finish safely.
+            stop();
+            clearTimeout(noticeTimer);
+            ++session;
+            ++sceneGeneration;
+            doc = null;
+            document.querySelector("header.top").hidden = true;
+            $("library").hidden = true;
+            $("editor").hidden = true;
+            $("notice").hidden = true;
+            $("stopped").hidden = false;
           },
         ),
     ],
