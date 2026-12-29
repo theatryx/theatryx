@@ -200,13 +200,10 @@ def sample_conflict(output: dict[str, Any], tolerance_s: float) -> bool:
     return False
 
 
-def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
-    """Run all compatible pairs in one pinned Core mission and return its reproducible evidence."""
-    registry = studio_registry(scenario.model_version)
+def _preflight(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
+    """Resolve a validated scenario without propagating or recording a study."""
     from .science import MAX_EVALUATIONS
-    from .trajectories import orbit_evidence
 
-    scenario = Scenario.model_validate(scenario.model_dump())
     if analysis_id not in scenario.analyses:
         raise MissionError("unknown_analysis", f"Unknown analysis {analysis_id!r}")
     analysis = scenario.analyses[analysis_id]
@@ -230,19 +227,43 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
         for step in (analysis.settings.search_step_s, analysis.settings.sample_step_s)
     ]
     evaluations_per_pair = sum(durations) + 4
-    inputs: dict[str, dict[str, Any]] = {"interval": interval.model_dump()}
-    steps = {}
-    identities = {}
-    for index, (sensor_id, target) in enumerate(scenario.pairs(analysis)):
+    pairs: list[tuple[str, str]] = []
+    for pair in scenario.pairs(analysis):
         if (
             not math.isfinite(evaluations_per_pair)
-            or (index + 1) * evaluations_per_pair > MAX_EVALUATIONS
+            or (len(pairs) + 1) * evaluations_per_pair > MAX_EVALUATIONS
         ):
             raise MissionError(
                 "analysis_size",
                 f"This analysis exceeds the limit of {MAX_EVALUATIONS:,} estimated evaluations. "
                 "Shorten the interval or select fewer pairs. Increasing time steps can miss events.",
             )
+        pairs.append(pair)
+    if not pairs:
+        raise MissionError("empty_analysis", "Select a sensor and a platform of the opposite type")
+    return {
+        "interval": interval.model_dump(),
+        "duration_s": interval.seconds,
+        "pairs": pairs,
+        "excluded": len(analysis.sensors) * len(analysis.targets) - len(pairs),
+        "estimated": math.ceil(len(pairs) * evaluations_per_pair),
+        "limit": MAX_EVALUATIONS,
+    }
+
+
+def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
+    """Run all compatible pairs in one pinned Core mission and return its reproducible evidence."""
+    from .trajectories import orbit_evidence
+
+    scenario = Scenario.model_validate(scenario.model_dump())
+    registry = studio_registry(scenario.model_version)
+    plan = _preflight(scenario, analysis_id)
+    analysis = scenario.analyses[analysis_id]
+    interval = analysis.interval or scenario.interval
+    inputs: dict[str, dict[str, Any]] = {"interval": interval.model_dump()}
+    steps = {}
+    identities = {}
+    for index, (sensor_id, target) in enumerate(plan["pairs"]):
         sensor = scenario.sensors[sensor_id]
         ground = sensor.platform in scenario.facilities
         station_id, orbit_id = (sensor.platform, target) if ground else (target, sensor.platform)
@@ -280,8 +301,6 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
                 "minimum_elevation_deg": station.minimum_elevation_deg,
             },
         )
-    if not steps:
-        raise MissionError("empty_analysis", "Select a sensor and a platform of the opposite type")
     mission = Mission(
         schema_version="1", id=analysis_id, description=analysis.name, inputs=inputs, steps=steps
     )

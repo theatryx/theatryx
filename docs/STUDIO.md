@@ -1,5 +1,20 @@
 # Theatryx Studio
 
+## Iterate on a study
+
+Choose **Open example**. The toolbar identifies the active analysis even while you inspect another object. Expand **Setup** to check the effective UTC interval, model, pair selection and estimated work. **Configure** opens the analysis in **Properties**. Use the checkboxes or filter a long list and select the visible rows. Expand **Time and calculation settings** to change the interval or numerical resolution. Correct a blocked setup before running. An estimate within the limit does not guarantee valid trajectory data or a successful calculation.
+
+Choose **Run analysis**, then **Pin as baseline**. Naming the run preserves its original inputs. Select **Atlantic field station** in the explorer, set the minimum elevation to 20° and choose **Apply changes**. Use **Revert** to abandon pending values. Applied edits enter undo history and draft recovery. **Save** updates the scenario in your library.
+
+Run again without reselecting the analysis. **Compare** reports the coverage gained and lost on the common UTC interval. Inspect the previous and current values, input paths and affected pairs. Confirm the same native IDs identify the same targets. Changing the active analysis or opening another scenario clears the active pin. Use **Run history** to select a saved baseline again. Save interesting trials explicitly.
+
+## Navigate the workspace
+
+- **Windows & Gaps** shows a timeline with a sortable event table. Filter by pair or target. Choose a UTC entry to pause playback and inspect the geometry. A gap describes the union of opportunities for a target.
+- **Map & Playback** gives the viewport more space. **Overview** shows coverage at the current playback time. **Geometry** shows sampled constraints and signed margins. A sample is a point in time, and event boundaries depend on the search model.
+- **Compare** gives more space to differences. A pinned rerun computes the comparison automatically. Switch tabs at any time. Outdated results stay labeled, and their event links are disabled until the inputs match.
+- Drag a divider or focus it and use the arrow keys. **Expand** uses the workspace for results and **Restore** brings back the map. Panel sizes and layout are stored locally per library, separately from scenarios. **Reset layout** restores defaults.
+
 ## Unreleased Studio workflows
 
 Use **Import STK** to preview a study and create a native scenario or add objects to an existing one. Scenario format 2 carries import records, ground roles, additional trajectory types, sensor shapes and pinned Earth orientation. The editor also opens version 1 documents. **File** includes undo, redo and a local server stop action. Studio saves edits as recovery drafts in its local SQLite library. The library offers recovered work as a separate editable copy. [STK import guide](STUDIO_IMPORT.md)
@@ -24,8 +39,8 @@ Studio is an unreleased local browser editor for civilian observation studies. F
 
 1. Choose **Open example** and **Run analysis** to explore the coastal study. Its two sensor–object pairs illustrate both observing directions. Click a window to select the sensor and observed object at entry time. Switch between the 2D map and the WebGL 2 globe, or use the time slider to inspect another instant.
 2. For a blank study, choose **Scenario library → New scenario**. Set a name and UTC interval. **+ Platform → Ground facility** accepts map placement or typed WGS 84 coordinates. **+ Platform → Satellite** supplies editable circular and elliptical presets. In the satellite form, altitude is perigee height above the WGS 84 equatorial radius.
-3. Select a platform and choose **Add sensor**. Set the cone half-angle, mount tilt and bearing. Select **Ideal target tracking** to set a steering limit. The inspector shows the mount's parent. In the map the cone illustrates pointing, with its length chosen for display.
-4. Choose **+ Analysis**, select observing sensors and observed platforms, and review the compatible pair count. Optionally set a shorter interval, sample spacing, event-search spacing and boundary tolerance. **Run analysis** produces a timeline, UTC window table and expandable sample table for every pair. Export the JSON record to retain a run.
+3. Select a platform and choose **Add sensor**. Set the cone half-angle, mount tilt and bearing. Select **Ideal target tracking** to set a steering limit. Properties shows the mount’s parent. In the map the cone illustrates pointing, with its length chosen for display.
+4. Choose **+ Analysis**, select observing sensors and observed platforms, and review the compatible pair count. Optionally set a shorter interval, sample spacing, event-search spacing and boundary tolerance. **Run analysis** produces a timeline, UTC window table and sampled geometry for every pair. Export the JSON record to retain a run.
 5. **Save** or Ctrl/Cmd+S writes the current scenario to the local library. **File → Save As** makes a copy. **File → Export scenario** downloads portable YAML, and **Import file** opens a copy for editing. Apply changes in an object form before saving the scenario. Empty scenarios and analyses with incomplete selections can be saved. A stale revision prompts the user to save a copy or reopen.
 
 The default library is a SQLite database in `~/.theatryx/studio`. Select another folder with `theatryx studio --library DIRECTORY`. Files contain scenario inputs and saved analysis definitions. A result export additionally captures the scenario snapshot, pair IDs, parameters, input hashes, package versions, IERS table hash and numerical outputs. A sensor tracks each selected object independently. Overlapping windows describe opportunities for each pair. Scheduling, slew time and capacity require additional models.

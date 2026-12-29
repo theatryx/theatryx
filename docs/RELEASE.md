@@ -11,6 +11,10 @@ python tests/smoke_dist.py dist/theatryx-0.0.2.tar.gz
 
 The build produces a source distribution and builds the wheel from it. Inspect both inventories and third-party notices. Each smoke test installs outside the checkout, exercises the CLI and reproduces the sampled verdict. For an offline test supply `--wheelhouse PATH`. Install the Studio extra from the wheel in another clean environment and run `python tests/studio_browser.py --python PATH_TO_INSTALLED_PYTHON` with Playwright and Chromium available to the test harness.
 
+## Workspace acceptance
+
+Use a disposable library. At 1366×768 and 1920×1080 check the three layouts, resize a pane with arrow keys and reopen the same library to confirm the saved preference. Try the [baseline exercise](STUDIO.md#iterate-on-a-study) and confirm the station change affects both pairs. Verify the workload limit before running an oversized case, the warning on the short-pass case and the saved bundle on replay. Keep the previous archives separate even when the version string is identical.
+
 ## Acceptance checklist
 
 Use the same wheel and source archive for every review. Build from a clean checkout with LF text files. Record SHA-256 for both distributions and compare the installed Python files to the checkout. Keep the version, source revision, source fingerprint and archive digest together.

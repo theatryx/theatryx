@@ -13,9 +13,12 @@
         ><i aria-hidden="true"></i>Theatryx <span>Studio</span></a
       ><span class="divider"></span
       ><button class="breadcrumb" id="home">Scenario library</button>
-      <div class="grow"></div>
+      <strong id="scenario-title"></strong><div class="grow"></div>
       <span id="save-state" role="status"></span>
       <div id="file-actions" hidden>
+        <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button id="scenario-edit">Scenario settings</button>
         <button id="file-menu" aria-haspopup="dialog">File ▾</button>
         <button class="primary" id="save">Save</button>
       </div>
@@ -28,22 +31,10 @@
         </div>
         <button class="primary" id="new">＋ New scenario</button>
       </div>
-      <div class="feature">
-        <div class="feature-copy">
-          <span class="eyebrow">Example scenario</span>
-          <h2>Coastal observation study</h2>
-          <p>
-            Explore the view between an Atlantic field station and an orbiting
-            survey satellite.
-          </p>
-          <button id="example">
-            Open example <span aria-hidden="true">↗</span>
-          </button>
-        </div>
-        <div class="earth-art" aria-hidden="true">
-          <div class="earth"></div>
-          <div class="orbit"></div>
-        </div>
+      <div class="example-bar">
+        <strong>Coastal observation study</strong>
+        <span>Try changing the station elevation mask and compare coverage.</span>
+        <button id="example">Open example</button>
       </div>
       <section class="saved">
         <div class="section-head">
@@ -60,21 +51,32 @@
     </main>
     <main id="editor" hidden>
       <div class="scenario-bar">
-        <div>
-          <span class="eyebrow">Scenario</span>
-          <h1 id="scenario-title"></h1>
-        </div>
-        <button id="scenario-edit">Scenario settings</button>
+        <label for="active-analysis">Analysis</label>
+        <select id="active-analysis"></select>
+        <button id="configure">Configure</button>
+        <button class="primary" id="run">Run analysis</button>
+        <span id="run-state" role="status"></span>
+        <div class="grow"></div>
+        <label for="layout">Workspace</label>
+        <select id="layout">
+          <option value="events">Windows &amp; Gaps</option>
+          <option value="compare">Compare</option>
+          <option value="map">Map &amp; Playback</option>
+        </select>
+        <button id="reset-layout">Reset layout</button>
       </div>
+      <details id="preflight"><summary>Analysis setup</summary></details>
       <div class="workspace">
         <aside class="tree-pane">
           <div class="pane-title"><h2>Explorer</h2></div>
+          <input type="search" id="search" placeholder="Find objects or analyses" aria-label="Search explorer" />
           <div id="tree"></div>
           <div class="tree-actions">
             <button id="add-platform">＋ Platform</button
             ><button id="add-analysis">＋ Analysis</button>
           </div>
         </aside>
+        <div class="split" id="left-split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize explorer"></div>
         <section class="viewport" aria-label="Scenario view">
           <div class="map-head">
             <div class="view-name"><i></i> Earth view</div>
@@ -114,12 +116,22 @@
             </div>
           </div>
         </section>
+        <div class="split" id="right-split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize properties"></div>
         <aside class="inspector">
-          <div class="pane-title"><h2>Inspector</h2></div>
+          <div class="pane-title"><h2>Properties</h2></div>
           <div id="details"></div>
         </aside>
       </div>
-      <section id="results" hidden></section>
+      <div class="split" id="bottom-split" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize results"></div>
+      <section id="results" aria-label="Analysis results">
+        <div id="result-bar">
+          <nav id="result-tabs" aria-label="Result views"></nav>
+          <div class="grow"></div>
+          <button id="expand" aria-pressed="false">Expand</button>
+        </div>
+        <div id="result-actions"></div>
+        <div id="result-body"></div>
+      </section>
     </main>
     <main id="stopped" class="library" hidden>
       <h1>Studio has stopped.</h1>

@@ -83,6 +83,28 @@ def test_http_contract(tmp_path, source):
 
         s = post("import", {"text": source.decode()})
         assert post("validate", {"scenario": s}) == {"status": "valid"}
+        plan = post("preflight", {"scenario": s, "analysis": "opportunities"})
+        assert plan["pairs"] == [["camera", "coast"], ["telescope", "surveyor"]]
+        assert plan["excluded"] == 2
+        assert plan["estimated"] == 1448
+        assert plan["limit"] == 200_000
+        assert plan["duration_s"] == 10800
+        assert plan["interval"] == s["interval"]
+        assert Library(tmp_path).runs() == []
+        for action in ["preflight", "run"]:
+            large = read_scenario(source).model_dump()
+            large["analyses"]["opportunities"]["settings"]["sample_step_s"] = 0.1
+            with pytest.raises(urllib.error.HTTPError) as blocked:
+                post(action, {"scenario": large, "analysis": "opportunities"})
+            assert "200,000" in json.load(blocked.value)["error"]
+        layout = {"layout": "events", "events": [220, 350, 32.5]}
+        assert post("workspace", layout) == {"saved": True}
+        assert Library(tmp_path).workspace() == layout
+        with urllib.request.urlopen(origin + "/api/workspace") as r:
+            assert json.load(r) == layout
+        with pytest.raises(urllib.error.HTTPError):
+            post("workspace", {"layout": "bogus", "events": [23, 4, 5]})
+        assert Library(tmp_path).workspace() == layout
         saved = post("save", {"scenario": s})
         with urllib.request.urlopen(origin + "/api/document/" + saved["id"]) as r:
             assert json.load(r)["scenario"] == s

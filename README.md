@@ -62,9 +62,9 @@ theatryx studio
 
 *Historical coastal example. Globe rendered with CesiumJS and Natural Earth imagery.*
 
-1. Choose **Open example**, **Run analysis**, then **Save named run**. Name the baseline “Coastal 5 degrees”.
-2. Select **Atlantic field station**, edit the facility and set minimum elevation to 20°. Apply, rerun **Coastal observation opportunities** and save a second named run.
-3. Compare both under **Saved runs**. The candidate loses about **624.45 seconds** of Surveyor coverage. Inspect the two affected sensor and target pairs and export the record.
+1. Choose **Open example** and **Run analysis**. Choose **Pin as baseline** and name it “Coastal 5 degrees”.
+2. Select **Atlantic field station**. In **Properties**, set **Minimum elevation** to 20° and choose **Apply changes**. **Run analysis** still targets the coastal study.
+3. Run again and open **Compare**. Surveyor loses about **624.45 seconds** of geometric coverage. Review the two affected pairs. Use **Save named run** to keep the trial and download the **Study bundle**.
 
 Geometric visibility alone cannot establish acquisition or data delivery. Narrow windows can fall between checks. The example runs offline after installation. Catalog searches can contact external providers. The analysis limit is 200,000 estimated evaluations. Reduce the number of pairs or the time span before changing the search spacing. See [Studio guide](docs/STUDIO.md), [STK import support](docs/STUDIO_IMPORT.md) and [verification and known limits](verification/studio-review.md).
 

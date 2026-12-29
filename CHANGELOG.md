@@ -4,6 +4,10 @@
 
 Install the optional Studio dependencies with the [candidate wheel](README.md#try-studio-from-source). This version preserves mission format 1, package interface 1, the 0.0.1 sampled calculation versions and Studio scenario formats 1 and 2. It keeps virtual environment paths in desktop launchers, reports the estimated evaluation limit, handles an absent YAML node and shuts down Studio without discarding active dialog controls.
 
+### Engineering workspace
+
+The active analysis stays available while you edit objects or inspect events. Review the workload before running, compare trials with a pinned baseline, filter UTC windows and gaps, and inspect sampled geometry. Resizable layouts are saved in a separate local workspace table on first adjustment. Existing scenario and run formats are unchanged.
+
 ### Studio since 0.0.1
 
 Local scenario authoring, offline maps and globe, observation windows, selected STK imports, Walker constellations, catalog lookup, orbit epoch review, saved-run comparisons and export. Model 1 remains the default. Opt into model 2 to search at the output samples as well. [Evidence and limits](verification/studio-review.md)

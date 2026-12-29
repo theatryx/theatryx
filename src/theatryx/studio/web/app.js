@@ -4,6 +4,7 @@ import {
   modal,
   menu,
   scenarioForm,
+  propertiesForm,
   facilityForm,
   satelliteForm,
   constellationForm,
@@ -19,7 +20,9 @@ import {
 } from "./map.js";
 import { importStudy, inventory } from "./import.js";
 import { catalogForm } from "./catalog.js";
-import { savedRuns, coverageHtml, runActions, nextWindows } from "./runs.js";
+import { savedRuns } from "./runs.js";
+import { resultPanel } from "./results.js";
+import { setupWorkspace } from "./workspace.js";
 
 let doc = null,
   libraryId = null,
@@ -33,6 +36,7 @@ let pairTarget = null,
   time = 0,
   playing = null,
   report = null,
+  runInputs = "",
   running = false,
   noticeTimer,
   session = 0;
@@ -50,12 +54,10 @@ const symbols = {
   analyses: "▥",
 };
 const copy = (o) => structuredClone(o);
-let capturedRun = null;
-let undoStack = [],
-  redoStack = [],
-  draftId = null,
-  sequence = 0,
-  savedRun = null;
+let active = null, pending = false, checked = null, checkGeneration = 0, failure = "";
+const panel = resultPanel(api, safe, download, inspectEvent, openSnapshot);
+const restoreWorkspace = setupWorkspace(panel.layout, api, notify);
+let undoStack = [], redoStack = [], draftId = null, sequence = 0;
 function autosave(value) {
   if (draftId)
     return api("draft", {
@@ -149,13 +151,20 @@ function openDoc(d, id = null, rev = null, initial = null) {
   redoStack = [];
   draftId = crypto.randomUUID();
   sequence = 0;
-  savedRun = null;
+  active = Object.hasOwn(d.analyses, initial) ? initial : Object.keys(d.analyses)[0] || null;
+  panel.reset();
+  restoreWorkspace();
+  checked = null;
+  pending = false;
+  failure = "";
+  $("search").value = "";
+  $("preflight").open = false;
   running = false;
   doc = normalize(d);
   libraryId = id;
   revision = rev;
   saved = id ? JSON.stringify(doc) : "";
-  selected = initial;
+  selected = initial || active;
   time = 0;
   paths = {};
   pathKey = "";
@@ -173,10 +182,13 @@ async function library() {
   const current = ++session;
   ++sceneGeneration;
   doc = null;
+  ++checkGeneration;
+  panel.reset();
   running = false;
   report = null;
   saved = "";
   $("save-state").textContent = "";
+  $("scenario-title").textContent = "";
   $("file-actions").hidden = true;
   $("editor").hidden = true;
   // Clear the previous list before showing the library, even on a slow refresh.
@@ -235,7 +247,7 @@ async function store(asNew = false, name) {
   revision = data.revision;
   saved = JSON.stringify(snapshot);
   await autosave(dirty() ? doc : null);
-  render();
+  updateToolbar();
   notify("Scenario saved to your library.");
 }
 function saveAs() {
@@ -251,10 +263,14 @@ async function apply(d, id) {
   const current = session;
   await api("validate", { scenario: d });
   if (current !== session) return;
+  cancelPlace();
   undoStack.push(doc);
   if (undoStack.length > 40) undoStack.shift();
   redoStack = [];
   doc = normalize(d);
+  pending = false;
+  $("notice").hidden = true;
+  if (id && doc.analyses[id]) activate(id);
   selected = id;
   pairTarget = null;
   render();
@@ -366,7 +382,7 @@ function earthSettings() {
     },
   );
 }
-function edit(group, id, parent) {
+function edit(group, id, parent, show = modal) {
   const old = id ? doc[group][id] : null,
     key =
       id ||
@@ -379,7 +395,7 @@ function edit(group, id, parent) {
         }[group],
       );
   const fn = (value) => setObj(group, key, value);
-  if (group === "facilities") facilityForm(old, fn, placeFacility);
+  if (group === "facilities") facilityForm(old, fn, placeFacility, show);
   if (group === "satellites") {
     if (old?.orbit.record)
       modal(
@@ -392,7 +408,7 @@ function edit(group, id, parent) {
       );
     else if (old?.orbit.line1) sourceOrbit(id, "tle");
     else if (old?.orbit.rows) sourceOrbit(id, "csv");
-    else satelliteForm(old, doc.interval, fn);
+    else satelliteForm(old, doc.interval, fn, show);
   }
   if (group === "sensors") {
     parent = old?.platform || parent;
@@ -402,9 +418,10 @@ function edit(group, id, parent) {
       !!doc.facilities[parent],
       fn,
       doc.facilities[parent] ? doc.satellites : doc.facilities,
+      show,
     );
   }
-  if (group === "analyses") analysisForm(old, doc, fn, parent);
+  if (group === "analyses") analysisForm(old, doc, fn, parent, show);
 }
 function remove(id) {
   const d = normalize(copy(doc)),
@@ -449,16 +466,50 @@ function remove(id) {
     },
   );
 }
+function activate(id) {
+  if (active === id) return;
+  active = id;
+  checked = null;
+  report = null;
+  failure = "";
+  panel.reset();
+}
 function select(id, observed = null) {
+  if (pending) return notify("Apply or revert your changes in Properties first.");
+  if (doc.analyses[id] && active !== id) {
+    if (running) return notify("Wait for the active run to finish.");
+    activate(id);
+    checkAnalysis();
+  }
+  cancelPlace();
   selected = id;
   pairTarget = observed;
-  render();
+  inspector();
+  explorer();
+  updateToolbar();
+  drawTime();
 }
+function filterTree() {
+  const term = $("search").value.trim().toLowerCase();
+  const tree = $("tree");
+  for (const node of tree.querySelectorAll("[data-select]")) {
+    const parent = doc.sensors[node.dataset.select]?.platform;
+    node.hidden = ![node.textContent, item(parent)?.name, item(parent || node.dataset.select)?.constellation]
+      .some((label) => label?.toLowerCase().includes(term));
+  }
+  for (const group of tree.querySelectorAll("details")) {
+    group.hidden = !!term && !group.querySelector("[data-select]:not([hidden])");
+    if (term && !group.hidden) group.open = true;
+  }
+}
+$("search").oninput = filterTree;
 function treeRow(k, id, child = false) {
-  return `<button class="tree-row ${child ? "child" : ""}" data-select="${esc(id)}" aria-current="${selected === id}"><span class="symbol" aria-hidden="true">${symbols[k]}</span><span>${esc(doc[k][id].name)}</span></button>`;
+  return `<button class="tree-row ${id === active ? "active" : ""} ${child ? "child" : ""}" data-select="${esc(id)}" aria-current="${selected === id}"><span class="symbol" aria-hidden="true">${symbols[k]}</span><span>${esc(doc[k][id].name)}</span></button>`;
 }
 function explorer() {
   let html = "";
+  const collapsed = new Set([...$("tree").querySelectorAll("[data-group]:not([open])")].map(d => d.dataset.group));
+  const focus = document.activeElement.dataset.select;
   const expanded = new Set(
     Array.from(
       $("tree").querySelectorAll("details[open]"),
@@ -476,7 +527,7 @@ function explorer() {
     ["satellites", "Satellites"],
     ["analyses", "Analyses"],
   ]) {
-    html += '<span class="group-label">' + title + "</span>";
+    html += `<details data-group="${k}" ${collapsed.has(k) ? "" : "open"}><summary class="group-label">${title} · ${Object.keys(doc[k]).length}</summary>`;
     for (const [id, obj] of Object.entries(doc[k])) {
       if (k === "satellites" && obj.constellation) continue;
       html += k === "analyses" ? treeRow(k, id) : platformRow(k, id);
@@ -491,6 +542,7 @@ function explorer() {
     }
     if (!Object.keys(doc[k]).length)
       html += '<span class="muted">None added</span>';
+    html += "</details>";
   }
   $("tree").innerHTML = html;
   if (Object.keys(doc.sources || {}).length) {
@@ -502,7 +554,11 @@ function explorer() {
   }
   $("tree")
     .querySelectorAll("[data-select]")
-    .forEach((b) => (b.onclick = () => select(b.dataset.select)));
+    .forEach((b) => {
+      b.onclick = () => select(b.dataset.select);
+      if (focus === b.dataset.select) b.focus({preventScroll: true});
+    });
+  filterTree();
 }
 function properties(list) {
   return (
@@ -516,6 +572,7 @@ function properties(list) {
   );
 }
 function inspector() {
+  document.querySelector(".inspector").scrollTop = 0;
   const wrap = $("details"),
     k = kind(selected);
   if (!k) {
@@ -536,21 +593,14 @@ function inspector() {
             ? "Select a platform and choose Add sensor."
             : !Object.keys(doc.analyses).length
               ? "Choose Analysis to select an observing sensor and an observed object."
-              : "Select an analysis and choose Run analysis to inspect its observation windows.") +
+              : "Choose Run analysis to inspect the observation windows.") +
       "</p>";
     return;
   }
+  const direct = !(k === "satellites" && (item(selected).orbit.record ||
+    item(selected).orbit.rows || item(selected).orbit.line1));
   const obj = item(selected),
     list = [];
-  if (k === "facilities")
-    list.push(
-      [
-        "Latitude / longitude",
-        obj.location.latitude_deg + "° / " + obj.location.longitude_deg + "°",
-      ],
-      ["Ellipsoidal height", obj.location.ellipsoid_height_m + " m"],
-      ["Minimum elevation", obj.minimum_elevation_deg + "°"],
-    );
   if (k === "satellites" && obj.orbit.record)
     list.push(
       ["Trajectory", obj.orbit.source + " · SGP4 · TEME"],
@@ -570,53 +620,11 @@ function inspector() {
       ["Samples", obj.orbit.rows.length],
       ["Epoch", obj.orbit.epoch],
     );
-  else if (k === "satellites")
-    list.push(
-      [
-        "Orbit",
-        obj.orbit.eccentricity === 0
-          ? "Circular design orbit"
-          : "Elliptical design orbit",
-      ],
-      ["Semimajor axis", obj.orbit.semimajor_axis_km.toLocaleString() + " km"],
-      ["Inclination", obj.orbit.inclination_deg + "°"],
-      ["Epoch", obj.orbit.epoch],
-    );
-  if (k === "sensors")
-    list.push(
-      ["Platform", item(obj.platform).name],
-      [
-        "Pointing",
-        obj.mount.mode === "fixed" ? "Fixed direction" : "Ideal tracking",
-      ],
-      ["Field of view half-angle", obj.mount.half_angle_deg + "°"],
-      ["Mount tilt", obj.mount.tilt_deg + "°"],
-    );
-  if (k === "sensors" && obj.mount.mode === "tracking")
-    list.push(["Steering limit", obj.mount.steering_limit_deg + "°"]);
-  if (k === "analyses") {
-    const count = obj.sensors.flatMap((s) =>
-      obj.targets.filter(
-        (t) =>
-          doc.sensors[s] &&
-          (!doc.sensors[s].target || doc.sensors[s].target === t) &&
-          (doc.facilities[t] || doc.satellites[t]) &&
-          !!doc.facilities[doc.sensors[s].platform] !== !!doc.facilities[t],
-      ),
-    ).length;
-    list.push(
-      ["Compatible pairs", count],
-      [
-        "Interval",
-        (obj.interval || doc.interval).start +
-          " – " +
-          (obj.interval || doc.interval).end,
-      ],
-      [
-        "Search step / tolerance",
-        obj.settings.search_step_s + " s / " + obj.settings.tolerance_s + " s",
-      ],
-    );
+  if (k === "sensors") list.push(["Platform", item(obj.platform).name]);
+  if (k !== "analyses") {
+    const uses = Object.values(doc.analyses).filter(a => a.targets.includes(selected) ||
+      a.sensors.some(id => id === selected || doc.sensors[id]?.platform === selected));
+    list.push(["Used by", uses.map(a => a.name).join(", ") || "No analyses"]);
   }
   wrap.innerHTML =
     '<span class="kind">' +
@@ -624,7 +632,6 @@ function inspector() {
     "</span><h3>" +
     esc(obj.name) +
     "</h3>" +
-    properties(list) +
     '<div class="buttons">' +
     (k === "sensors"
       ? '<button class="primary" id="observe">Create analysis</button>'
@@ -632,16 +639,10 @@ function inspector() {
     (["facilities", "satellites"].includes(k)
       ? '<button class="primary" id="attach">＋ Add sensor</button>'
       : "") +
-    (k === "analyses"
-      ? '<button class="primary" id="run" ' +
-        (running ? "disabled" : "") +
-        ">" +
-        (running ? "Running…" : "Run analysis") +
-        "</button>"
-      : "") +
-    '<button id="edit">Edit ' +
-    names[k].toLowerCase() +
-    '</button><button class="danger" id="delete">Delete</button></div>' +
+    (direct ? "" : '<button id="edit">Edit satellite</button>') +
+    '<button class="danger" id="delete">Delete</button></div>' +
+    (direct ? '<form id="properties"></form>' : "") +
+    properties(list) +
     (k === "sensors"
       ? '<p class="info">The sensor outline shows angular width. A satellite footprint follows the visible WGS 84 surface.</p>'
       : "");
@@ -666,10 +667,19 @@ function inspector() {
         note.textContent = "Epoch check unavailable. " + error.message;
       });
   }
-  $("edit").onclick = () => edit(k, selected);
+  if (direct) {
+    edit(k, selected, null, propertiesForm((changed) => {
+      pending = changed;
+      updateToolbar();
+    }, () => {
+      pending = false;
+      cancelPlace();
+      inspector();
+      updateToolbar();
+    }));
+  } else $("edit").onclick = () => edit(k, selected);
   $("delete").onclick = () => remove(selected);
   if ($("attach")) $("attach").onclick = () => edit("sensors", null, selected);
-  if ($("run")) $("run").onclick = safe(() => run(selected));
   if ($("observe"))
     $("observe").onclick = () => edit("analyses", null, selected);
 }
@@ -680,10 +690,10 @@ function drawTime() {
     new Date(t0 + (t1 - t0) * time)
       .toISOString()
       .replace("T", " ")
-      .slice(0, 19) + " UTC";
+      .slice(0, 23) + " UTC";
   $("time").value = Math.round(time * 1000);
   mapUpdate(doc, paths, selected, time, pairTarget);
-  nextWindows(report, t0 + (t1 - t0) * time);
+  panel.clock(t0 + (t1 - t0) * time);
 }
 function refreshScene() {
   const key = JSON.stringify([
@@ -729,189 +739,128 @@ function relevant(d, id) {
     [...platforms].map((k) => d.facilities[k] || d.satellites[k]),
   ]);
 }
-async function run(id) {
-  const current = session;
-  running = true;
-  inspector();
-  results();
+function stale() {
+  return !!report && relevant(doc, active) !== runInputs;
+}
+function updateToolbar() {
+  $("scenario-title").textContent = doc.name;
+  $("save-state").textContent = pending ? "Unapplied changes" : dirty() ? "Unsaved changes" : "Saved";
+  $("undo").disabled = pending || !undoStack.length;
+  $("redo").disabled = pending || !redoStack.length;
+  $("save").disabled = pending;
+  $("configure").disabled = !active || pending;
+  const selector = $("active-analysis");
+  selector.disabled = running || pending || !active;
+  selector.innerHTML = active ? Object.entries(doc.analyses).map(([id, a]) =>
+    `<option value="${esc(id)}">${esc(a.name)}</option>`).join("") : "<option>No analysis</option>";
+  if (active) selector.value = active;
+  $("result-actions").hidden = running;
+  const button = $("run");
+  button.disabled = running || pending || !checked?.ready;
+  button.textContent = running ? "Running…" : "Run analysis";
+  const state = $("run-state");
+  state.textContent = pending ? "Apply or revert properties" : running ? "Calculating…" :
+    failure ? "Run failed" : !active ? "Add an analysis" : checked?.error ? "Review setup" :
+    stale() ? "Inputs changed. Rerun to update." : !checked?.ready ? "Checking…" : report ? "Up to date" : "Ready";
+  state.classList.toggle("warn", !!(pending || failure || stale() || checked?.error));
+}
+async function checkAnalysis() {
+  const generation = ++checkGeneration;
+  const box = $("preflight"), analysis = doc.analyses[active];
+  checked = null;
+  failure = "";
+  if (!analysis) {
+    box.innerHTML = "<summary>Setup · Choose platforms, attach a sensor and add an analysis</summary>";
+    return;
+  }
+  const a = analysis.settings;
+  box.innerHTML = "<summary>Checking analysis setup…</summary>";
   try {
-    const next = await api("run", {
-      scenario: doc,
-      analysis: id,
-      capture: true,
-    });
-    if (current !== session) return;
+    const data = await api("preflight", {scenario: doc, analysis: active});
+    if (generation !== checkGeneration) return;
+    const { pairs, interval, duration_s, estimated, limit, excluded } = data;
+    const fmt = n => n.toLocaleString("en-US");
+    const list = pairs.map(([sensor, target]) =>
+      esc(item(sensor).name) + " → " + esc(item(target).name));
+    const valid = new Set(pairs.map(pair => JSON.stringify(pair)));
+    const skipped = [];
+    for (const sensor of analysis.sensors) {
+      for (const target of analysis.targets) {
+        if (skipped.length === 30) break;
+        if (!valid.has(JSON.stringify([sensor, target])))
+          skipped.push(esc(item(sensor).name) + " → " + esc(item(target).name));
+      }
+    }
+    box.innerHTML = `<summary><b>Setup</b> · ${pairs.length} pairs · ${esc(interval.start)} – ${esc(interval.end)} · Model ${esc(doc.model_version)} · Sample ${a.sample_step_s} s · Search ${a.search_step_s} s · Tolerance ${a.tolerance_s} s · ${fmt(estimated)} / ${fmt(limit)} evaluations (est.)</summary>
+      <div><p>${analysis.interval ? "Analysis" : "Scenario"} interval · ${duration_s} s · UTC</p>
+      <p><b>Observing sensor → target</b> · ${list.join(" · ")}</p>
+      <p>${excluded} excluded (same platform type or different tracking target) · ${skipped.join(" · ")}${excluded > skipped.length ? " …" : ""}</p>
+      <p>Tracking pairs are independent. ${doc.model_version === "2" ? "Sample times also contribute to event detection." : "Samples and event searches use separate grids."} Short events can be missed.</p></div>`;
+    checked = {ready: true};
+  } catch (e) {
+    if (generation !== checkGeneration) return;
+    checked = {error: e.message};
+    box.innerHTML = '<summary class="warn">Setup blocked · ' + esc(e.message) + '</summary>';
+  }
+  updateToolbar();
+}
+async function run() {
+  if (!active || pending || running || !checked?.ready) return;
+  const current = session, id = active, inputs = relevant(doc, active);
+  running = true;
+  failure = "";
+  $("preflight").open = false;
+  updateToolbar();
+  try {
+    const next = await api("run", {scenario: doc, analysis: id, capture: true});
+    if (current !== session || active !== id) return;
     report = next.report;
-    capturedRun = next.id;
-    savedRun = null;
-    results();
-    $("results").scrollIntoView({ block: "nearest" });
+    runInputs = inputs;
+    panel.show(report, next.id, null, stale());
+    drawTime();
+  } catch (e) {
+    if (current !== session || active !== id) return;
+    failure = e.message;
+    panel.failed(failure);
   } finally {
     if (current === session) {
       running = false;
-      inspector();
-      results();
+      updateToolbar();
     }
   }
 }
-const stamp = (t) => t.replace("T", " ").replace(/(\.\d{3})\d*Z$/, "$1Z");
-function results() {
-  const box = $("results");
-  box.hidden = !report;
-  if (!report) return;
-  const id = report.analysis_id,
-    snap = report.scenario,
-    a = snap.analyses[id],
-    interval = a.interval || snap.interval;
-  const stale = relevant(doc, id) !== relevant(snap, id);
-  const t0 = Date.parse(interval.start),
-    d = Date.parse(interval.end) - t0;
-  let html =
-    "<header><h2>" +
-    esc(a.name) +
-    '</h2><span class="grow"></span>' +
-    runActions(savedRun) +
-    '<button id="export-result">Export result JSON</button></header>';
-  html += stale
-    ? '<p class="warn">Inputs changed. Run the analysis again to update these results.</p>'
-    : "";
-  html +=
-    '<p class="muted">Geometric opportunities · UTC · search ' +
-    esc(a.settings.search_step_s) +
-    " s · boundary tolerance " +
-    esc(a.settings.tolerance_s) +
-    " s. Shorter windows or gaps can be missed. Tracking pairs are independent.</p>";
-  html += "<p>Observation model " + esc(report.scenario.model_version) + "</p>";
-  for (const warning of report.warnings || [])
-    html += '<p class="warn">' + esc(warning) + "</p>";
-  for (const [key, orbit] of Object.entries(report.orbit_evidence || {})) {
-    if (orbit.epoch_utc)
-      html += '<p class="warn">' + esc(snap.satellites[key].name) +
-        " · Analysis minus element epoch (days) " +
-        orbit.start_offset_days.toFixed(3) + " to " + orbit.end_offset_days.toFixed(3) +
-        " · Review orbit age and maneuvers.</p>";
-  }
-  if (report.coverage) html += coverageHtml(report, stale);
-  const orientation = snap.earth_orientation;
-  if (orientation)
-    html +=
-      "<p>Earth orientation · " +
-      esc([...new Set(orientation.days.map((d) => d.status))].join(", ")) +
-      " · IERS finals2000A</p>";
-  for (const [key, pair] of Object.entries(report.pairs)) {
-    const out = report.result.steps[key].output,
-      label =
-        snap.sensors[pair.sensor].name +
-        " → " +
-        (snap.facilities[pair.target] || snap.satellites[pair.target]).name;
-    html +=
-      '<article class="pair"><div class="pair-head"><h3>' +
-      esc(label) +
-      "</h3><small>" +
-      out.windows.length +
-      ' windows</small></div><div class="track">';
-    for (const [i, w] of out.windows.entries()) {
-      const start = (100 * (Date.parse(w.start) - t0)) / d,
-        width = (100 * w.duration_s * 1000) / d;
-      html += `<button ${stale ? "disabled" : ""} aria-label="Inspect window ${i + 1} for ${esc(label)}" data-pair="${key}" data-window="${i}" style="left:${start}%;width:${width}%"></button>`;
-    }
-    html += "</div>";
-    if (out.windows.length) {
-      html +=
-        '<div class="table-wrap"><table><thead><tr><th>Entry (UTC)</th><th>Exit (UTC)</th><th>Duration</th></tr></thead><tbody>';
-      for (const [i, w] of out.windows.entries())
-        html += `<tr><td><button class="link" ${stale ? "disabled" : ""} data-pair="${key}" data-window="${i}">${stamp(w.start)}</button> ${w.clipped_start ? "(interval start)" : ""}</td><td>${stamp(w.end)} ${w.clipped_end ? "(interval end)" : ""}</td><td>${w.duration_s.toFixed(2)} s</td></tr>`;
-      html += "</tbody></table></div>";
-    } else html += '<p class="muted">No windows found in this interval.</p>';
-    html += `<details data-samples="${key}"><summary>Sampled geometry (${out.samples.length})</summary><div class="table-wrap"></div></details></article>`;
-  }
-  box.innerHTML = html;
-  if ($("save-run")) $("save-run").disabled = running;
-  nextWindows(
-    report,
-    Date.parse(doc.interval.start) +
-      (Date.parse(doc.interval.end) - Date.parse(doc.interval.start)) * time,
-  );
-  if ($("save-run"))
-    $("save-run").onclick = () =>
-      modal(
-        "Save named run",
-        '<label class="field">Run name<input name="run_name" required maxlength="150" value="' +
-          esc(a.name) +
-          '"></label>',
-        "Save run",
-        async (f) => {
-          const current = session,
-            snapshot = report;
-          const saved = await api("name-run", {
-            id: capturedRun,
-            name: f.get("run_name"),
-          });
-          if (current === session && snapshot === report) {
-            savedRun = saved.id;
-            results();
-          }
-        },
-      );
-  for (const button of box.querySelectorAll("[data-gap]"))
-    button.onclick = () => {
-      stop();
-      time =
-        (Date.parse(button.dataset.gap) - Date.parse(doc.interval.start)) /
-        (Date.parse(doc.interval.end) - Date.parse(doc.interval.start));
-      drawTime();
-      $("map-area").scrollIntoView({ block: "center" });
-    };
-  $("export-result").onclick = () =>
-    download(
-      id + ".result.json",
-      JSON.stringify(report, null, 2),
-      "application/json",
-    );
-  box.querySelectorAll("[data-samples]").forEach(
-    (details) =>
-      (details.ontoggle = () => {
-        const wrap = details.lastElementChild;
-        if (!details.open || wrap.childElementCount) return;
-        const rows =
-          report.result.steps[details.dataset.samples].output.samples;
-        wrap.innerHTML =
-          "<table><thead><tr><th>UTC</th><th>Elevation</th><th>Off-axis</th><th>Elevation margin</th><th>Sensor margin</th><th>Limiting constraint</th><th>Observable</th></tr></thead><tbody>" +
-          rows
-            .map(
-              (s) =>
-                `<tr><td>${stamp(s.time)}</td><td>${s.elevation_deg.toFixed(2)}°</td><td>${s.off_axis_deg.toFixed(2)}°</td><td>${s.elevation_margin_deg == null ? "—" : s.elevation_margin_deg.toFixed(2) + "°"}</td><td>${s.sensor_margin_deg == null ? "—" : s.sensor_margin_deg.toFixed(2) + "°"}</td><td>${esc(s.limiting_constraint)}</td><td>${s.observable ? "Yes" : "No"}</td></tr>`,
-            )
-            .join("") +
-          "</tbody></table>";
-      }),
-  );
-  box.querySelectorAll("[data-window]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        stop();
-        const p = report.pairs[b.dataset.pair],
-          w =
-            report.result.steps[b.dataset.pair].output.windows[
-              Number(b.dataset.window)
-            ];
-        time =
-          (Date.parse(w.start) - Date.parse(doc.interval.start)) /
-          (Date.parse(doc.interval.end) - Date.parse(doc.interval.start));
-        select(p.sensor, p.target);
-        $("map-area").scrollIntoView({ block: "center" });
-      }),
-  );
+function inspectEvent(utc, sensor, target) {
+  if (pending || stale()) return notify("Apply or revert changes and run again to inspect results.");
+  restoreWorkspace();
+  stop();
+  const start = Date.parse(doc.interval.start);
+  time = (Date.parse(utc) - start) / (Date.parse(doc.interval.end) - start);
+  select(sensor || target, sensor ? target : null);
+  return true;
 }
 function render() {
-  $("scenario-title").textContent = doc.name;
-  $("save-state").textContent = dirty() ? "Unsaved changes" : "Saved";
+  if (!doc.analyses[active]) activate(Object.keys(doc.analyses)[0] || null);
+  checkAnalysis();
+  updateToolbar();
   explorer();
   inspector();
   refreshScene();
+  panel.markStale(stale());
   drawTime();
-  results();
 }
+$("run").onclick = safe(run);
+$("configure").onclick = () => { restoreWorkspace(); select(active); };
+$("active-analysis").onchange = (e) => select(e.target.value);
+$("undo").onclick = () => historyMove(true);
+$("redo").onclick = () => historyMove(false);
+document.addEventListener("click", (e) => {
+  if (!doc) return;
+  if (!e.target.closest("#preflight")) $("preflight").open = false;
+  if (!pending || e.target.closest("#properties, #dialog, .viewport, #result-tabs, #result-body, #expand, #reset-layout, #layout, #search")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  notify("Apply or revert your changes in Properties first.");
+}, true);
 $("new").onclick = () => {
   const blank = {
     scenario_version: "2",
@@ -992,15 +941,19 @@ $("add-platform").onclick = () =>
   ]);
 $("add-analysis").onclick = () => edit("analyses");
 $("save").onclick = safe(() => store());
+function openSnapshot(r, id, name) {
+  if (pending) return notify("Apply or revert changes first.");
+  guard(() => {
+    openDoc(r.scenario, null, null, r.analysis_id);
+    report = r;
+    runInputs = relevant(r.scenario, r.analysis_id);
+    panel.show(r, id, name, false);
+    updateToolbar();
+    drawTime();
+  });
+}
 function browseRuns() {
-  return savedRuns(api, (r, id) =>
-    guard(() => {
-      openDoc(r.scenario, null, null, r.analysis_id);
-      report = r;
-      savedRun = id;
-      results();
-    }),
-  );
+  return savedRuns(api, openSnapshot);
 }
 $("saved-runs").onclick = safe(browseRuns);
 $("import-stk").onclick = () =>
@@ -1059,6 +1012,7 @@ $("file-menu").onclick = () =>
             clearTimeout(noticeTimer);
             ++session;
             ++sceneGeneration;
+            ++checkGeneration;
             doc = null;
             document.querySelector("header.top").hidden = true;
             $("library").hidden = true;
@@ -1097,12 +1051,18 @@ $("play").onclick = () => {
   }, 100);
 };
 window.addEventListener("beforeunload", (e) => {
-  if (dirty()) {
+  if (pending || dirty()) {
     e.preventDefault();
     e.returnValue = "";
   }
 });
 window.addEventListener("keydown", (e) => {
+  if (pending && (e.ctrlKey || e.metaKey) && e.key === "s") {
+    e.preventDefault();
+    notify("Apply or revert your changes in Properties first.");
+    return;
+  }
+  if (pending || (e.target.matches("input,textarea,select") && e.key === "z")) return;
   if (
     (e.ctrlKey || e.metaKey) &&
     e.key.toLowerCase() === "z" &&

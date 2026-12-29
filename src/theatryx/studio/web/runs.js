@@ -1,6 +1,6 @@
 import { $, esc, modal } from "./forms.js";
 
-function changeTable(changes) {
+function changeTable(changes, s) {
   if (!changes.length) return "<p>No changes to executed pair configurations.</p>";
   function cell(value, unit) {
     const text = JSON.stringify(value);
@@ -9,8 +9,20 @@ function changeTable(changes) {
     return esc(text + (unit ? " " + unit : ""));
   }
   const rows = changes.map((c) => {
-    const pairs = c.pairs.map((p) => p.sensor + " → " + p.target).join(", ") || "All";
-    return "<tr><th>" + esc(c.field) + "</th><td>" +
+    const pairs = c.pairs.map((p) => (s.sensors[p.sensor]?.name || p.sensor) + " → " + ((s.facilities[p.target] || s.satellites[p.target])?.name || p.target)).join(", ") || "All";
+    const field = c.field.split(".").at(-1);
+    const friendly = {
+      minimum_elevation_deg: "Minimum elevation",
+      search_step_s: "Event search step",
+      sample_step_s: "Sample interval",
+      tolerance_s: "Boundary tolerance",
+      version: "Model version",
+      half_angle_deg: "Field of view half-angle",
+      steering_limit_deg: "Tracking limit",
+    }[field];
+    const title = typeof friendly === "string" ? esc(friendly) +
+      '<details class="field-path"><summary>Input path</summary>' + esc(c.field) + "</details>" : esc(c.field);
+    return "<tr><th>" + title + "</th><td>" +
       (c.change === "added" ? "—" : cell(c.before, c.unit)) + "</td><td>" +
       (c.change === "removed" ? "—" : cell(c.after, c.unit)) + "</td><td>" +
       esc(pairs) + "</td></tr>";
@@ -53,102 +65,62 @@ export async function savedRuns(api, open) {
       const report = await api("runs/" + candidate);
       if (baseline) {
         const diff = await api("compare", { baseline, candidate });
-        const targets = diff.result.steps.compare.output.targets;
-        const table = Object.entries(targets)
-          .map(
-            ([id, c]) =>
-              "<tr><th>" +
-              esc(
-                (
-                  report.scenario.facilities[id] ||
-                  report.scenario.satellites[id]
-                )?.name || id,
-              ) +
-              "</th>" +
-              (c
-                ? "<td>" +
-                  c.gained_seconds.toFixed(2) +
-                  "</td><td>" +
-                  c.lost_seconds.toFixed(2) +
-                  "</td><td>" +
-                  c.net_seconds.toFixed(2) +
-                  "</td>"
-                : '<td colspan="3">No matched data</td>') +
-              "</tr>",
-          )
-          .join("");
-        modal(
-          "Coverage comparison",
-          diff.warnings.map((msg) => '<p class="warn">' + esc(msg) + "</p>").join("") +
-          diff.resolution_comparison.map((r) =>
-            '<p class="' + (r.windows_changed ? 'warn' : '') + '">' +
-            esc(r.sensor + " → " + r.target) + " · Search " +
-            r.baseline_step_s + " to " + r.candidate_step_s + " s · Windows " +
-            r.baseline_windows + " to " + r.candidate_windows +
-            (r.windows_changed ? " · Review changed windows" : " · Same detected windows") +
-            "</p>").join("") +
-          "<p>" +
-            esc(diff.interval.start) +
-            " to " +
-            esc(diff.interval.end) +
-            "</p><table><tr><th>Target</th><th>Gained (s)</th><th>Lost (s)</th><th>Net (s)</th></tr>" +
-            table +
-            " </table>" + changeTable(diff.engineering_changes) +
-            "<p>Changed literal inputs · " +
-            esc(diff.changed_inputs.join(", ") || "None") +
-            "</p><p>Analysis or pair settings changed · " +
-            (diff.changed_settings ? "Yes" : "No") +
-            "<br>Software environment changed · " +
-            (diff.environment_changed ? "Yes" : "No") +
-            "</p>",
+        modal("Coverage comparison", comparisonHtml(diff, report),
           null,
           null,
         );
-      } else open(report, candidate);
+      } else open(report, candidate, rows.find(row => row.id === candidate).name);
     },
   );
 }
 
-export function coverageHtml(report, stale) {
-  const s = report.scenario;
-  return (
-    "<section><h3>Coverage by observed object</h3>" +
-    Object.entries(report.coverage.steps.coverage.output.targets)
-      .map(([id, c]) => {
-        const name = esc((s.facilities[id] || s.satellites[id]).name);
-        if (!c) return "<p>" + name + " · No evaluated pair</p>";
-        return (
-          "<details><summary>" +
-          name +
-          " · " +
-          c.percent.toFixed(2) +
-          "% covered · " +
-          c.covered_seconds.toFixed(1) +
-          ' s</summary><p data-next="' +
-          esc(id) +
-          '"></p><p>Longest gap ' +
-          c.longest_gap_seconds.toFixed(1) +
-          " s</p>" +
-          c.gaps
-            .map(
-              (g) =>
-                '<button class="link" data-gap="' +
-                esc(g.start) +
-                '" ' +
-                (stale ? "disabled" : "") +
-                ">" +
-                esc(g.start) +
-                " to " +
-                esc(g.end) +
-                "</button>",
-            )
-            .join(" ") +
-          "</details>"
-        );
-      })
-      .join("") +
-    "</section>"
-  );
+export function comparisonHtml(diff, report) {
+  const targets = diff.result.steps.compare.output.targets;
+  const table = Object.entries(targets).sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([id, c]) =>
+        "<tr><th>" +
+        esc(
+          (
+            report.scenario.facilities[id] ||
+            report.scenario.satellites[id]
+          )?.name || id,
+        ) +
+        "</th>" +
+        (c
+          ? "<td>" +
+            c.gained_seconds.toFixed(6) +
+            "</td><td>" +
+            c.lost_seconds.toFixed(6) +
+            "</td><td>" +
+            c.net_seconds.toFixed(6) +
+            "</td>"
+          : '<td colspan="3">No matched data</td>') +
+        "</tr>",
+    )
+    .join("");
+  return diff.warnings.map((msg) => '<p class="warn">' + esc(msg) + "</p>").join("") +
+    diff.resolution_comparison.map((r) =>
+      '<p class="' + (r.windows_changed ? 'warn' : '') + '">' +
+      esc(r.sensor + " → " + r.target) + " · Search " +
+      r.baseline_step_s + " to " + r.candidate_step_s + " s · Windows " +
+      r.baseline_windows + " to " + r.candidate_windows +
+      (r.windows_changed ? " · Review changed windows" : " · Same detected windows") +
+      "</p>").join("") +
+    "<p>" +
+      "Shared interval (UTC) · " + esc(diff.interval.start) +
+      " to " +
+      esc(diff.interval.end) +
+      "</p><table><tr><th>Target</th><th>Gained (s)</th><th>Lost (s)</th><th>Net (s)</th></tr>" +
+      table +
+      " </table><p class=\"muted\">Targets match by native ID. Confirm the IDs describe the same objects in both studies.</p>" + changeTable(diff.engineering_changes, report.scenario) +
+      "<p>Changed literal inputs · " +
+      esc(diff.changed_inputs.join(", ") || "None") +
+      "</p><p>Analysis or pair settings changed · " +
+      (diff.changed_settings ? "Yes" : "No") +
+      "<br>Software environment changed · " +
+      (diff.environment_changed ? "Yes" : "No") +
+      "</p>";
 }
 
 export function nextWindows(report, now) {

@@ -60,7 +60,44 @@ export function modal(title, html, label, fn, setup) {
   form.onchange = null;
   dialog.showModal();
   setup?.(form);
+  $("fields").scrollTop = 0;
   form.querySelector("input,select,#fields button")?.focus();
+}
+dialog.addEventListener("close", () => {
+  if (!dialog.open) $("fields").replaceChildren();
+});
+
+export function propertiesForm(changed, revert) {
+  return (_title, html, label, submit, setup) => {
+    const form = $("properties");
+    form.innerHTML = html +
+      '<div class="form-controls"><span id="edit-error" role="alert"></span>' +
+      '<button class="primary" type="submit" disabled>' + esc(label) + '</button>' +
+      '<button type="button" id="revert" disabled>Revert</button></div>';
+    const apply = form.querySelector('[type="submit"]');
+    $("revert").onclick = revert;
+    setup?.(form);
+    function mark(e) {
+      if (e.target.type === "search") return;
+      apply.disabled = $("revert").disabled = false;
+      changed(true);
+    }
+    form.addEventListener("input", mark);
+    form.addEventListener("change", mark);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (apply.disabled) return;
+      const values = new FormData(form);
+      form.inert = true;
+      try {
+        await submit(values);
+      } catch (error) {
+        form.querySelector("#edit-error").textContent = error.message;
+      } finally {
+        form.inert = false;
+      }
+    };
+  };
 }
 $("cancel").onclick = $("close").onclick = () => dialog.close();
 form.onsubmit = async (e) => {
@@ -112,22 +149,22 @@ export function scenarioForm(doc, apply, isNew) {
     (root) => { root.elements.model_version.value = doc.model_version; },
   );
 }
-export function facilityForm(old, apply, place) {
+export function facilityForm(old, apply, place, show = modal) {
   const p = old?.location || {
     latitude_deg: 0,
     longitude_deg: 0,
     ellipsoid_height_m: 0,
   };
   function open(name, lat, lon, height, mask, role) {
-    modal(
+    show(
       old ? "Edit facility" : "Add facility",
+        num("mask", "Minimum elevation (°)", mask, 0, 90) +
       nameInput(name) +
         '<label class="field">Ground object type<select name="role"><option>Facility</option><option>Place</option><option>Target</option></select></label>' +
         '<button type="button" id="pick-map">Place on map</button>' +
         num("lat", "Latitude (° north)", lat, -90, 90) +
         num("lon", "Longitude (° east)", lon, -180, 180) +
-        num("height", "WGS 84 ellipsoidal height (m)", height, 0) +
-        num("mask", "Minimum elevation (°)", mask, 0, 90),
+        num("height", "WGS 84 ellipsoidal height (m)", height, 0),
       old ? "Apply changes" : "Add facility",
       (f) =>
         apply({
@@ -143,9 +180,18 @@ export function facilityForm(old, apply, place) {
         }),
       (root) => {
         root.elements.role.value = role;
-        $("pick-map").hidden = !place;
-        $("pick-map").onclick = () => {
+        const pick = root.querySelector("#pick-map");
+        pick.hidden = !place;
+        pick.onclick = () => {
           const f = new FormData(root);
+          if (show !== modal) {
+            place((a, b) => {
+              root.elements.lat.value = a.toFixed(5);
+              root.elements.lon.value = b.toFixed(5);
+              root.dispatchEvent(new Event("input"));
+            });
+            return;
+          }
           dialog.close();
           place((a, b) =>
             open(
@@ -170,7 +216,7 @@ export function facilityForm(old, apply, place) {
     old?.role || "Facility",
   );
 }
-export function satelliteForm(old, interval, apply) {
+export function satelliteForm(old, interval, apply, show = modal) {
   const o = old?.orbit || {
     epoch: interval.start,
     semimajor_axis_km: 6978.137,
@@ -183,7 +229,7 @@ export function satelliteForm(old, interval, apply) {
   const presets =
     '<label class="field">Orbit preset<select name="preset"><option value="custom">Current elements</option><option value="circular">Circular survey orbit</option><option value="elliptical">Elliptical survey orbit</option></select></label>';
   const angle = (key, title) => num(key, title, o[key], 0, 359.999999999);
-  modal(
+  show(
     old ? "Edit satellite" : "Add satellite",
     nameInput(old?.name || "New satellite") +
       presets +
@@ -359,7 +405,7 @@ export function constellationForm(doc, apply) {
   );
 }
 
-export function sensorForm(old, parent, ground, apply, targets = {}) {
+export function sensorForm(old, parent, ground, apply, targets = {}, show = modal) {
   const m = old?.mount || {
     mode: "fixed",
     half_angle_deg: 20,
@@ -367,7 +413,7 @@ export function sensorForm(old, parent, ground, apply, targets = {}) {
     bearing_deg: 0,
     steering_limit_deg: 60,
   };
-  modal(
+  show(
     old ? "Edit sensor" : "Add sensor",
     nameInput(old?.name || "New sensor") +
       '<label class="field">Pointing<select name="mode" aria-label="Pointing"><option value="fixed">Fixed direction</option><option value="tracking">Ideal target tracking</option></select></label>' +
@@ -469,7 +515,7 @@ export function sensorForm(old, parent, ground, apply, targets = {}) {
     },
   );
 }
-export function analysisForm(old, doc, apply, startingSensor) {
+export function analysisForm(old, doc, apply, startingSensor, show = modal) {
   const settings = old?.settings || {
     sample_step_s: 60,
     search_step_s: 20,
@@ -499,7 +545,7 @@ export function analysisForm(old, doc, apply, startingSensor) {
           : doc.facilities,
       )
     : [];
-  modal(
+  show(
     old ? "Edit analysis" : "New observation analysis",
     nameInput(old?.name || "Observation opportunities") +
       "<fieldset><legend>Observing sensors</legend>" +
@@ -578,6 +624,26 @@ export function analysisForm(old, doc, apply, startingSensor) {
       }),
     (root) => {
       root.elements.custom.checked = !!old?.interval;
+      for (const group of root.querySelectorAll("fieldset")) {
+        const rows = [...group.querySelectorAll(".check")];
+        if (rows.length < 3) continue;
+        const tools = document.createElement("div");
+        tools.className = "tools";
+        tools.innerHTML = '<input type="search" placeholder="Filter by name" aria-label="Filter ' +
+          esc(group.querySelector("legend").textContent.toLowerCase()) +
+          '"><button type="button">Select visible</button><button type="button">Clear visible</button>';
+        group.querySelector("legend").after(tools);
+        tools.firstChild.oninput = (event) => {
+          for (const row of rows)
+            row.hidden = !row.textContent.toLowerCase().includes(event.target.value.trim().toLowerCase());
+        };
+        tools.querySelectorAll("button").forEach((button, i) => {
+          button.onclick = () => {
+            for (const row of rows) if (!row.hidden) row.firstChild.checked = i === 0;
+            root.dispatchEvent(new Event("change"));
+          };
+        });
+      }
       root.querySelectorAll("[data-members]").forEach((button) => {
         button.onclick = () => {
           const ids = new Set(JSON.parse(button.dataset.members));
@@ -586,7 +652,7 @@ export function analysisForm(old, doc, apply, startingSensor) {
           ).filter((b) => ids.has(b.value));
           const select = boxes.some((b) => !b.checked);
           boxes.forEach((b) => (b.checked = select));
-          update();
+          root.dispatchEvent(new Event("change"));
         };
       });
       const update = () => {
@@ -598,7 +664,8 @@ export function analysisForm(old, doc, apply, startingSensor) {
             JSON.parse(button.dataset.members).every((id) => selected.has(id)),
           );
         });
-        $("custom-times").hidden = !f.get("custom");
+        root.querySelector("#custom-times").hidden = !f.get("custom");
+        for (const el of root.querySelectorAll("#custom-times input")) el.disabled = !f.get("custom");
         const count = f
           .getAll("sensors")
           .flatMap((id) =>
@@ -613,7 +680,7 @@ export function analysisForm(old, doc, apply, startingSensor) {
                     !!doc.facilities[t],
               ),
           ).length;
-        $("pair-count").textContent =
+        root.querySelector("#pair-count").textContent =
           count +
           " compatible sensor–object " +
           (count === 1 ? "pair" : "pairs");

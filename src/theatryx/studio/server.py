@@ -13,18 +13,36 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ..errors import MissionError
 from ..mission import MAX_BYTES, validation_message
-from . import Scenario, read_scenario, run_analysis, scenario_yaml, scene_paths, studio_registry
+from . import (
+    Scenario,
+    _preflight,
+    read_scenario,
+    run_analysis,
+    scenario_yaml,
+    scene_paths,
+    studio_registry,
+)
 from .models import Interval
 from .reports import artifact, compare_runs
 from .stk import ImportPreview, apply_stk, preview_stk
 from .stk_files import MAX_INPUT, MAX_MEMBERS
+
+
+class Workspace(BaseModel):
+    """Small, local layout settings, independent of scenarios and run snapshots."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    layout: Literal["events", "compare", "map"]
+    events: tuple[int, int, float] | None = None
+    compare: tuple[int, int, float] | None = None
+    map: tuple[int, int, float] | None = None
 
 
 class Library:
@@ -40,6 +58,27 @@ class Library:
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, name TEXT, data TEXT, updated TEXT NOT NULL)"
+            )
+
+    def workspace(self, layout: Workspace | None = None) -> dict[str, Any]:
+        with closing(sqlite3.connect(self.db)) as db, db:
+            if layout is not None:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY, data TEXT NOT NULL)"
+                )
+                db.execute(
+                    "INSERT OR REPLACE INTO workspace VALUES (1, ?)",
+                    (layout.model_dump_json(exclude_none=True),),
+                )
+            elif not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace'"
+            ).fetchone():
+                return {}
+            row = db.execute("SELECT data FROM workspace WHERE id=1").fetchone()
+            return (
+                Workspace.model_validate_json(row[0]).model_dump(mode="json", exclude_none=True)
+                if row
+                else {}
             )
 
     def draft(self, key: str, seq: int, scenario: Scenario | None) -> None:
@@ -220,6 +259,11 @@ class Handler(BaseHTTPRequestHandler):
         resource = files("theatryx.studio")
         if path == "/api/library":
             self.reply(self.library.listing())
+        elif path == "/api/workspace":
+            try:
+                self.reply(self.library.workspace())
+            except (ValueError, sqlite3.Error):
+                self.reply({"error": "Could not read workspace settings"}, 500)
         elif path == "/api/runs":
             self.reply(self.library.runs())
         elif path.startswith("/api/exports/"):
@@ -269,6 +313,8 @@ class Handler(BaseHTTPRequestHandler):
                 "import.js",
                 "catalog.js",
                 "runs.js",
+                "workspace.js",
+                "results.js",
             }:
                 data = resource.joinpath("web", name).read_bytes()
             else:
@@ -338,6 +384,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 else:
                     self.send_error(404)
+                return
+            if action == "/api/workspace":
+                self.library.workspace(Workspace.model_validate(data))
+                self.reply({"saved": True})
                 return
             if action == "/api/draft":
                 self.library.draft(
@@ -445,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(self.library.save(scenario, data.get("id"), data.get("revision")))
             elif action == "/api/export":
                 self.reply({"text": scenario_yaml(scenario)})
+            elif action == "/api/preflight":
+                self.reply(_preflight(scenario, data["analysis"]))
             elif action == "/api/run":
                 report = run_analysis(scenario, data["analysis"])
                 if data.get("capture") is True:

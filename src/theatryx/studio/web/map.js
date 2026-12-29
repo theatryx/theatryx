@@ -316,6 +316,7 @@ function draw() {
     ctx.stroke();
   }
   markers = [];
+  const labels = [];
   ctx.font = "600 12px Segoe UI, sans-serif";
   for (const obj of objects) {
     const [x, y] = xy(lonlat(obj.pos));
@@ -345,9 +346,17 @@ function draw() {
     }
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#15332f";
-    ctx.strokeText(obj.name, x + 10, y - 5);
+    const width = ctx.measureText(obj.name).width;
+    const left = x + 10 + width > ctx.canvas.clientWidth ? x - width - 10 : x + 10;
+    const row = [-5, 14, -23, 32].map((dy) => y + dy).find((bottom) =>
+      bottom >= 12 && bottom <= ctx.canvas.clientHeight &&
+      !labels.some((r) => Math.abs(r.bottom - bottom) < 16 &&
+        r.left < left + width + 3 && r.right > left - 3));
+    if (row === undefined) continue;
+    labels.push({ left, right: left + width, bottom: row });
+    ctx.strokeText(obj.name, left, row);
     ctx.fillStyle = "white";
-    ctx.fillText(obj.name, x + 10, y - 5);
+    ctx.fillText(obj.name, left, row);
   }
 }
 const trackPositions = new WeakMap();
