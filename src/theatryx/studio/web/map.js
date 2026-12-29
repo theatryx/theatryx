@@ -57,16 +57,34 @@ function outline(view) {
   return key === footKey ? footLines : [];
 }
 
+// Keep playback usable if a local imagery request drops during startup.
+const missingTiles = new Set();
+const retryTiles = el("retry-tiles");
+let loadedTiles = 0;
+function loadTile(x, y, attempt = 0) {
+  const img = new Image();
+  img.onload = () => {
+    surface.drawImage(img, x * 256, (1 - y) * 256, 256, 256);
+    canvas.dataset.tiles = String(++loadedTiles);
+    draw();
+  };
+  img.onerror = () => {
+    if (attempt < 2) {
+      setTimeout(() => loadTile(x, y, attempt + 1), 250 * (attempt + 1));
+      return;
+    }
+    missingTiles.add([x, y]);
+    retryTiles.hidden = false;
+  };
+  img.src = "/cesium/Assets/Textures/NaturalEarthII/1/" + x + "/" + y + ".jpg";
+}
+retryTiles.onclick = () => {
+  retryTiles.hidden = true;
+  for (const [x, y] of missingTiles) loadTile(x, y);
+  missingTiles.clear();
+};
 for (let x = 0; x < 4; x++)
-  for (let y = 0; y < 2; y++) {
-    const img = new Image();
-    img.onload = () => {
-      surface.drawImage(img, x * 256, (1 - y) * 256, 256, 256);
-      draw();
-    };
-    img.src =
-      "/cesium/Assets/Textures/NaturalEarthII/1/" + x + "/" + y + ".jpg";
-  }
+  for (let y = 0; y < 2; y++) loadTile(x, y);
 
 function lonlat([x, y, z]) {
   const r = Math.hypot(x, y);

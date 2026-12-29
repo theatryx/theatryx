@@ -90,6 +90,16 @@ def main():
                         route.abort()
 
                 page.route("**/*", offline)
+                # A dropped tile must recover. A persistent failure needs a visible retry.
+                tile = "**/NaturalEarthII/1/2/1.jpg"
+                blocked = []
+
+                def drop_tile(route):
+                    blocked.append(route.request.url)
+                    route.abort()
+
+                page.route(tile, drop_tile, times=3)
+                page.route("**/NaturalEarthII/1/1/1.jpg", drop_tile, times=1)
                 page.set_default_timeout(15000)
                 page.goto(url, wait_until="domcontentloaded", timeout=45000)
 
@@ -146,6 +156,11 @@ def main():
                 # Exercise the complete tuning loop without reselecting the analysis.
                 page.set_viewport_size({"width": 1366, "height": 768})
                 button("Open example").click()
+                expect(page.locator("#retry-tiles")).to_be_visible()
+                assert len(blocked) == 4
+                page.locator("#retry-tiles").click()
+                expect(page.locator("#map2")).to_have_attribute("data-tiles", "8")
+                expect(page.locator("#retry-tiles")).to_be_hidden()
                 expect(page.locator("#preflight")).to_contain_text("1,448")
                 page.locator("#search").fill("telescope")
                 expect(page.locator('[data-select="camera"]')).to_be_hidden()

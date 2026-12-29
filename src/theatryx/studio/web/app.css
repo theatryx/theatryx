@@ -757,3 +757,6 @@ button.link {
 #editor .tree-row:focus-visible { outline-offset: -2px; }
 #result-body [data-sort]:focus-visible { outline-offset: 1px; }
 #editor .inspector, #tree { scrollbar-gutter: stable; }
+
+#retry-tiles { position: absolute; top: 8px; left: 8px; color: #782e13; background: #fff4d9; }
+#map2[hidden] ~ #retry-tiles { display: none; }
