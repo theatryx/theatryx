@@ -376,11 +376,31 @@ def main():
                 save_form("Create analysis")
                 button("Run analysis").click()
                 expect(page.locator(".pair")).to_have_count(4)
-                button("Save").click()
-                expect(page.locator("#save-state")).to_have_text("Saved")
-                button("Scenario library").click()
-                page.get_by_role("button", name="Coastal observation study").first.click()
-                expect(group.locator(".tree-row")).to_have_count(8)
+
+                def save_and_reopen(expected_id=None):
+                    with page.expect_response("**/api/save") as saved:
+                        button("Save").click()
+                    assert saved.value.ok, saved.value.text()
+                    document_id = saved.value.json()["id"]
+                    if expected_id is not None:
+                        assert document_id == expected_id
+                    expect(page.locator("#save-state")).to_have_text("Saved")
+                    # Hold the response so stale rows cannot win a race with the refresh.
+                    pending = []
+                    page.route("**/api/library", pending.append, times=1)
+                    with page.expect_request("**/api/library"):
+                        button("Scenario library").click()
+                    expect(page.locator("#library")).to_be_visible()
+                    expect(page.locator("#saved-list [data-doc]")).to_have_count(0)
+                    expect(page.locator("#drafts")).to_be_hidden()
+                    pending.pop().continue_()
+                    page.locator(f'[data-doc="{document_id}"]').click()
+                    expect(page.locator("#editor")).to_be_visible()
+                    expect(group.locator("summary")).to_be_visible()
+                    expect(group.locator(".tree-row")).to_have_count(8)
+                    return document_id
+
+                fleet_id = save_and_reopen()
                 assert not errors, errors
                 # Fixed provider responses exercise the real service with network access disabled.
                 fixture = Path(__file__).parent / "fixtures/catalog-synthetic.json"
@@ -427,10 +447,7 @@ def main():
                 ready_globe()
                 button("Play scenario").click()
                 pause()
-                button("Save").click()
-                expect(page.locator("#save-state")).to_have_text("Saved")
-                button("Scenario library").click()
-                page.get_by_role("button", name="Coastal observation study").first.click()
+                save_and_reopen(fleet_id)
                 page.locator('[data-select="' + baseline["analysis_id"] + '"]').click()
                 button("Run analysis").click()
                 expect(page.locator(".pair")).to_have_count(1)

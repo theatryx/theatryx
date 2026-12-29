@@ -170,7 +170,7 @@ function openDoc(d, id = null, rev = null, initial = null) {
 async function library() {
   stop();
   cancelPlace();
-  ++session;
+  const current = ++session;
   ++sceneGeneration;
   doc = null;
   running = false;
@@ -179,9 +179,13 @@ async function library() {
   $("save-state").textContent = "";
   $("file-actions").hidden = true;
   $("editor").hidden = true;
+  // Clear the previous list before showing the library, even on a slow refresh.
+  $("saved-list").replaceChildren();
+  $("drafts").hidden = true;
   $("library").hidden = false;
   const rows = await api("library");
   const drafts = await api("drafts");
+  if (session !== current) return;
   $("drafts").hidden = !drafts.length;
   $("drafts").onclick = () =>
     menu(
@@ -191,6 +195,7 @@ async function library() {
         r.updated,
         safe(async () => {
           const d = await api("drafts/" + r.id);
+          if (session !== current) return;
           if (!d) throw Error("Draft is no longer available");
           openDoc(d);
           await autosave(doc);
@@ -210,6 +215,7 @@ async function library() {
     (b) =>
       (b.onclick = safe(async () => {
         const d = await api("document/" + b.dataset.doc);
+        if (session !== current) return;
         openDoc(d.scenario, d.id, d.revision);
       })),
   );
