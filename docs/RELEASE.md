@@ -13,7 +13,7 @@ The build produces a source distribution and builds the wheel from it. Inspect b
 
 ## Workspace acceptance
 
-Use a disposable library. At 1366×768 and 1920×1080 check the three layouts, resize a pane with arrow keys and reopen the same library to confirm the saved preference. Try the [baseline exercise](STUDIO.md#iterate-on-a-study) and confirm the station change affects both pairs. Verify the workload limit before running an oversized case, the warning on the short-pass case and the saved bundle on replay. Keep the previous archives separate even when the version string is identical.
+Use a disposable library. At 1366×768 and 1920×1080 open View and toggle Explorer and Properties independently, resize a pane with arrow keys and reopen the same library to confirm the saved preference. Try the [baseline exercise](STUDIO.md#iterate-on-a-study) and confirm the station change affects both pairs. Verify the workload limit before running an oversized case, the warning on the short-pass case and the saved bundle on replay. Keep the previous archives separate even when the version string is identical.
 
 ## Acceptance checklist
 
@@ -35,3 +35,15 @@ Record actual results, skipped platforms, native launcher checks and artifact ha
 ## Published baseline
 
 [Core 0.0.1](https://pypi.org/project/theatryx/0.0.1/) is available as a wheel and source distribution on PyPI. Its published wheel SHA-256 is `6a535832012c05ba42a4f5e950fd59c823b60270c09f1e726994fabbf7d656e9` and source SHA-256 is `0435e64f94f0dcfe15254645020f3bac50d65dbb62c00ca38d183d7f41531183`. The historical pre-license review refers to different artifacts. Preserve the exact revision and package digest with a study.
+
+## Integrated Studio checks
+
+Run these from the source distribution using a browser test environment with Playwright and an installed Edge browser. Supply the isolated Studio interpreter under test. Use an equivalent Chromium channel when necessary.
+
+```shell
+python tests/studio_reliability.py --python PATH_TO_PYTHON --launches 30 --minutes 120
+python tests/studies_browser.py PATH_TO_PYTHON msedge
+python tests/studio_browser.py --python PATH_TO_PYTHON --channel msedge --screenshots build/screens
+```
+
+Keep the log. Inspect failed requests, disconnects and timing separately from the intentional fault cases. Verify the displayed values against the installed examples before updating the website. Include the website revision and build and browser results with every user-facing review. Deploy only after the matching release and separate approval.

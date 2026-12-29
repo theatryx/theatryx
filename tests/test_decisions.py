@@ -221,3 +221,53 @@ def test_cli_round_trip(tmp_path, capsys, network):
     assert main(args) == 0
     assert "east_tracker" in out.read_text()
     assert main(args) == 1
+
+
+def test_missing_object_count_cannot_pass(network):
+    from theatryx.studio.decisions import measure
+
+    req = Requirement(
+        name="No windows",
+        field="value",
+        op="=",
+        limit=0,
+        query=DataQuery(
+            provider="windows", statistic="count", field="value", where={"target": ["typo"]}
+        ),
+    )
+    result = measure(network.cases[1], req)
+    assert result["status"] == "UNDETERMINED" and result["actual"] is None
+    assert "target" in result["reason"]
+
+
+def test_network_decisions_from_utc_intervals(network):
+    """Reconstruct union and complement directly from UTC endpoints.
+
+    Each endpoint is serialized to microseconds. Allow ten microseconds over
+    the four windows, independently of the physical event-search tolerance.
+    """
+    from datetime import datetime
+    from itertools import pairwise
+
+    for case in network.cases:
+        interval = network.study.designs[case.name].interval
+        windows = query_data(case, DataQuery(provider="windows"))["rows"]
+        spans = [
+            (datetime.fromisoformat(w["start"]), datetime.fromisoformat(w["end"])) for w in windows
+        ]
+        start = datetime.fromisoformat(str(interval.start))
+        end = datetime.fromisoformat(str(interval.end))
+        edges = sorted({start, end, *(edge for span in spans for edge in span)})
+        observed = longest = gap = 0.0
+        for left, right in pairwise(edges):
+            seconds = (right - left).total_seconds()
+            if any(a <= left and b >= right for a, b in spans):
+                observed += seconds
+                gap = 0
+            else:
+                gap += seconds
+                longest = max(longest, gap)
+        blackout, percent, minutes = [row["actual"] for row in case.checks]
+        assert blackout * 60 == pytest.approx(longest, abs=1e-5)
+        assert minutes * 60 == pytest.approx(observed, abs=1e-5)
+        assert percent * (end - start).total_seconds() / 100 == pytest.approx(observed, abs=1e-5)

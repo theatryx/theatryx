@@ -233,11 +233,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header(
             "Cache-Control", "max-age=86400" if self.path.startswith("/cesium/") else "no-store"
         )
-        self.end_headers()
         try:
+            self.end_headers()
             self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as exc:
+            self.close_connection = True
+            self.log_error("Disconnected while sending response (%s)", type(exc).__name__)
 
     def reply(self, value: object, code: int = 200) -> None:
         self.send_body(
@@ -314,6 +315,7 @@ class Handler(BaseHTTPRequestHandler):
                 "index.html",
                 "app.css",
                 "app.js",
+                "startup.js",
                 "mission.js",
                 "mission.css",
                 "explore.js",

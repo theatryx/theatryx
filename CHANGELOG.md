@@ -1,5 +1,10 @@
 # Changes
 
+## 0.0.2 (unpublished)
+
+- Recover interrupted startup imports once before editing. Retry interrupted reads once and keep writes single-attempt.
+- Treat missing object evidence in filtered decision counts as undetermined and check cancellation between sweep variants.
+
 ## In development · Studio engineering studies
 
 - Add offline tutorials and trade studies, editable platform and sensor presets, and seeded local variants.

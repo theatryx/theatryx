@@ -165,6 +165,9 @@ def test_campaign_inputs_and_failures():
         "count": 3,
         "variables": [{"path": "facilities.coast.minimum_elevation_deg", "choices": [5.0, 20.0]}],
     }
+    cancelled = iter([False, True])
+    with pytest.raises(ValueError, match="Study cancelled"):
+        campaign(s, "opportunities", spec, cancel=lambda: next(cancelled))
     result = campaign(s, "opportunities", spec)
     assert len(result["runs"]) == 3 and result["summary"]["coverage_s"]["p50"] > 0
     assert result["runs"][0]["scenario"] == generate(s, spec)[0]["scenario"]

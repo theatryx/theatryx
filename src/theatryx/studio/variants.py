@@ -1,6 +1,7 @@
 """Deterministic, bounded scenario sampling. Materialized inputs travel with each run."""
 
 import random
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, Self
 
@@ -138,7 +139,13 @@ def generate(s: Scenario, spec: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def campaign(
-    s: Scenario, analysis: str, spec: dict[str, Any], goal: str = "priority", preview: bool = False
+    s: Scenario,
+    analysis: str,
+    spec: dict[str, Any],
+    goal: str = "priority",
+    preview: bool = False,
+    *,
+    cancel: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
     import numpy as np
 
@@ -173,6 +180,8 @@ def campaign(
         )
     stats: dict[str, list[float]] = {}
     for row in rows:
+        if cancel():
+            raise ValueError("Study cancelled")
         if "error" in row:
             continue
         try:

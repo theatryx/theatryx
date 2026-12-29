@@ -7,7 +7,8 @@
     <link rel="stylesheet" href="/cesium/Widgets/widgets.css" />
     <link rel="stylesheet" href="/app.css" /><link rel="stylesheet" href="/mission.css" />
   </head>
-  <body>
+  <body inert>
+    <dialog open id="startup" role="status">Starting Studio… If this message stays visible, reload this page.</dialog>
     <header class="top">
       <a class="brand" href="/" id="brand"
         ><i aria-hidden="true"></i>Theatryx <span>Studio</span></a
@@ -174,6 +175,6 @@
       </form>
     </dialog>
     <input id="upload" type="file" accept=".yaml,.yml,.json" hidden />
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="/startup.js"></script>
   </body>
 </html>

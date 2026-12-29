@@ -89,6 +89,16 @@ function notify(message) {
   noticeTimer = setTimeout(() => ($("notice").hidden = true), 7000);
 }
 async function api(path, body) {
+  if (body !== undefined) return request(path, body);
+  try {
+    return await request(path);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return request(path);
+  }
+}
+async function request(path, body) {
   const res = await fetch(
     "/api/" + path,
     body === undefined

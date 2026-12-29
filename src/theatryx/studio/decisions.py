@@ -150,6 +150,16 @@ def measure(c: Case, m: Requirement | Objective) -> Row:
     unit = ""
     try:
         data = query_data(c, q)
+        if q.statistic == "count" and q.where:
+            from .providers import datasets
+
+            source = datasets(c)[q.provider]
+            for field in ("target", "platform", "sensor"):
+                selected = q.where.get(field, [])
+                if selected and set(selected) - {
+                    str(row.get(field)) for row in source if row.get(field) is not None
+                }:
+                    raise ValueError(f"No provider evidence for the selected {field}.")
         col = m.field if q.statistic == "raw" else "value"
         unit = data["units"].get(col, "")
         rows = data["rows"]
@@ -237,7 +247,11 @@ def run_study(study: Study, cancel: Callable[[], bool] = lambda: False) -> Study
         schedule = plan(r, study.goal) if s.engineering and s.engineering.requests else {}
         if cancel():
             raise ValueError("Study cancelled")
-        batch = campaign(s, study.analysis, study.sweep, study.goal) if study.sweep else {}
+        batch = (
+            campaign(s, study.analysis, study.sweep, study.goal, cancel=cancel)
+            if study.sweep
+            else {}
+        )
         states, relative = sample_states(s, r)
         raw = Case(
             name=name,
