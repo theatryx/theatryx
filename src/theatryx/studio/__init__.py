@@ -23,8 +23,21 @@ from .decisions import (
     Requirement,
     Study,
     StudyResult,
+    estimate_study,
     example_study,
+    replay_variant,
     run_study,
+)
+from .execution import (
+    WORK_LIMIT,
+    Cancel,
+    Detail,
+    Progress,
+    checkpoint,
+    execution,
+    never,
+    silent,
+    validate_detail,
 )
 from .exports import export_study
 from .models import MAX_SCENE_SATELLITES, ConstellationMember, Mount, Orbit, Scenario, Sensor
@@ -45,6 +58,8 @@ __all__ = [
     "StudyResult",
     "run_study",
     "example_study",
+    "estimate_study",
+    "replay_variant",
     "DataQuery",
     "DataProvider",
     "query_data",
@@ -71,11 +86,20 @@ __all__ = [
 ]
 
 
-def plan(report: dict[str, Any], goal: str = "priority") -> dict[str, Any]:
+def plan(
+    report: dict[str, Any],
+    goal: str = "priority",
+    *,
+    cancel: Cancel = never,
+    progress: Progress = silent,
+) -> dict[str, Any]:
     """Schedule the opportunities in a completed engineering analysis."""
     from .planning import plan as execute
 
-    return execute(report, goal)
+    progress(dict(phase="Scheduling", completed=0, total=1))
+    with execution(cancel, progress, 0):
+        checkpoint()
+        return execute(report, goal)
 
 
 def read_scenario(raw: bytes) -> Scenario:
@@ -150,6 +174,9 @@ def studio_registry(model_version: str = "1") -> Registry:
     else:
         registry.register(OBSERVATION)
         registry.register(OBSERVE)
+    from .compact import register_summaries
+
+    register_summaries(registry, model_version)
     registry.register(COVERAGE)
     registry.register(COMPARE)
     registry.register(TRACK)
@@ -255,10 +282,12 @@ def sample_conflict(output: dict[str, Any], tolerance_s: float) -> bool:
     return False
 
 
-def _preflight(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
+def _preflight(scenario: Scenario, analysis_id: str, *, detail: Detail = "full") -> dict[str, Any]:
     """Resolve a validated scenario without propagating or recording a study."""
     from .science import MAX_EVALUATIONS
 
+    validate_detail(detail)
+    limit = WORK_LIMIT[detail]
     if analysis_id not in scenario.analyses:
         raise MissionError("unknown_analysis", f"Unknown analysis {analysis_id!r}")
     analysis = scenario.analyses[analysis_id]
@@ -281,17 +310,28 @@ def _preflight(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
         interval.seconds / step
         for step in (analysis.settings.search_step_s, analysis.settings.sample_step_s)
     ]
+    if max(durations) > MAX_EVALUATIONS:
+        raise MissionError(
+            "analysis_size",
+            "Each grid is limited to 200,000 steps. Shorten the interval or increase the step.",
+        )
     evaluations_per_pair = sum(durations) + 4
+    samples_per_pair = math.ceil(durations[1]) + 1
     pairs: list[tuple[str, str]] = []
     for pair in scenario.pairs(analysis):
         if (
             not math.isfinite(evaluations_per_pair)
-            or (len(pairs) + 1) * evaluations_per_pair > MAX_EVALUATIONS
+            or (len(pairs) + 1) * evaluations_per_pair > limit
+            or (detail == "full" and (len(pairs) + 1) * samples_per_pair > MAX_EVALUATIONS)
+            or len(pairs) >= 2000
         ):
             raise MissionError(
                 "analysis_size",
-                f"This analysis exceeds the limit of {MAX_EVALUATIONS:,} estimated evaluations. "
-                "Shorten the interval or select fewer pairs. Increasing time steps can miss events.",
+                f"{detail.title()} permits {limit:,} estimated evaluations and 2,000 pairs. "
+                "Full retains up to 200,000 samples. Select fewer pairs or shorten the interval. "
+                + (
+                    "Choose Summary to omit sample and state histories." if detail == "full" else ""
+                ),
             )
         pairs.append(pair)
     if scenario.engineering:
@@ -299,7 +339,7 @@ def _preflight(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
             len(p.route) + len(p.attitude) + 2 * len(p.available)
             for p in scenario.engineering.platforms.values()
         ) + sum(2 * len(i.available) for i in scenario.engineering.sensors.values())
-        if evaluations_per_pair * len(pairs) > MAX_EVALUATIONS:
+        if evaluations_per_pair * len(pairs) > limit:
             raise MissionError("analysis_size", "Reduce timed profiles, interval or pair count.")
     if not pairs:
         raise MissionError("empty_analysis", "Select a sensor and a platform of the opposite type")
@@ -309,17 +349,32 @@ def _preflight(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
         "pairs": pairs,
         "excluded": len(analysis.sensors) * len(analysis.targets) - len(pairs),
         "estimated": math.ceil(len(pairs) * evaluations_per_pair),
-        "limit": MAX_EVALUATIONS,
+        "limit": limit,
+        "detail": detail,
+        "retained_samples": len(pairs) * samples_per_pair if detail == "full" else 0,
+        "estimated_sample_bytes": len(pairs)
+        * samples_per_pair
+        * (1100 if scenario.engineering else 240)
+        if detail == "full"
+        else 0,
     }
 
 
-def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
+def run_analysis(
+    scenario: Scenario,
+    analysis_id: str,
+    *,
+    detail: Detail = "full",
+    cancel: Cancel = never,
+    progress: Progress = silent,
+) -> dict[str, Any]:
     """Run all compatible pairs in one pinned Core mission and return its reproducible evidence."""
     from .trajectories import orbit_evidence
 
     scenario = Scenario.model_validate(scenario.model_dump())
     registry = studio_registry(scenario.model_version)
-    plan = _preflight(scenario, analysis_id)
+    plan = _preflight(scenario, analysis_id, detail=detail)
+    suffix = "_summary" if detail == "summary" else ""
     analysis = scenario.analyses[analysis_id]
     interval = analysis.interval or scenario.interval
     inputs: dict[str, dict[str, Any]] = {"interval": interval.model_dump()}
@@ -342,7 +397,7 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
                 inputs[ref] = value
                 ports[port] = "inputs." + ref
             steps[key] = Step(
-                package="studio.engineering_observation",
+                package="studio.engineering_observation" + suffix,
                 version="3",
                 inputs=ports,
                 parameters=analysis.settings.model_dump(),
@@ -370,7 +425,7 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
         key = f"pair_{index + 1}"
         identities[key] = {"sensor": sensor_id, "target": target}
         steps[key] = Step(
-            package="studio.source_observation" if extended else "studio.observation",
+            package=("studio.source_observation" if extended else "studio.observation") + suffix,
             version=scenario.model_version,
             inputs={
                 "interval": "inputs.interval",
@@ -387,7 +442,11 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
     mission = Mission(
         schema_version="1", id=analysis_id, description=analysis.name, inputs=inputs, steps=steps
     )
-    evidence = run(mission, registry)
+    with execution(cancel, progress, len(identities)):
+        checkpoint()
+        evidence = run(mission, registry)
+        checkpoint()
+    progress(dict(phase="Coverage", completed=len(identities), total=len(identities)))
     orbits = {
         key: orbit_evidence(sat.orbit, interval)
         for key, sat in scenario.satellites.items()
@@ -399,7 +458,7 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
         target = pair["target"]
         output = evidence["steps"][key]["output"]
         step = evidence["steps"][key]
-        if step["package"] == "studio.source_observation":
+        if step["package"] == "studio.source_observation" + suffix:
             info = orbits[step["bindings"]["orbit"].removeprefix("inputs.orbit_")]
             step["assumptions"] = [info["basis"], *step["assumptions"][1:]]
             step["limitations"] = [
@@ -414,7 +473,9 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
             warnings.append(
                 f"{pair['sensor']} to {target}: a short window is near the boundary tolerance. Refine before interpreting grazing contacts."
             )
-        if not scenario.engineering and sample_conflict(output, analysis.settings.tolerance_s):
+        if not scenario.engineering and (
+            output.get("sample_conflict") or sample_conflict(output, analysis.settings.tolerance_s)
+        ):
             warnings.append(
                 f"{pair['sensor']} to {target}: samples contradict windows. Coverage is unreliable. Reduce search spacing or choose observation model 2."
             )
@@ -444,6 +505,7 @@ def run_analysis(scenario: Scenario, analysis_id: str) -> dict[str, Any]:
     )
     return {
         "scenario": scenario.model_dump(),
+        **({"detail": "summary"} if suffix else {}),
         "analysis_id": analysis_id,
         "pairs": identities,
         "orbit_evidence": orbits,

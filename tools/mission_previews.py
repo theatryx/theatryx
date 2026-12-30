@@ -13,7 +13,9 @@ def main():
     for item in examples():
         key = item["id"]
         st = example_study(key)
-        result = run_study(st)
+        result = run_study(
+            st, detail="summary" if key in {"regional480", "robustness25"} else "full"
+        )
         preview = summary(result, "")
         preview["plots"] = plot_data(result, st.dashboard.panels)
         out[key] = preview

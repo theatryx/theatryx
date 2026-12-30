@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 
 from ..contracts import Capability, Contract, NoParameters
 from ..packages import A_M, E2, Mask, Station
+from .execution import BLOCK, checkpoint, reuse
 from .models import Interval, Mount, Orbit, Settings
 
 Vector = NDArray[np.float64]
@@ -86,8 +87,14 @@ class Ephemeris:
         self.normal = np.cross(self.p, self.q)
 
     def state(self, seconds: Vector) -> tuple[Vector, Vector, Vector]:
-        from astropy import units
+        checkpoint()
+        return reuse(
+            ("state", self, seconds.dtype.str, seconds.tobytes()),
+            len(seconds) * 80,
+            lambda: self._state(seconds),
+        )
 
+    def _state(self, seconds: Vector) -> tuple[Vector, Vector, Vector]:
         mean = (self.mean + math.sqrt(GM / self.a**3) * (self.epoch_offset + seconds) + np.pi) % (
             2 * np.pi
         ) - np.pi
@@ -103,6 +110,27 @@ class Ephemeris:
             (np.cos(anomaly) - self.e)[:, None] * self.p
             + (math.sqrt(1 - self.e**2) * np.sin(anomaly))[:, None] * self.q
         )
+        # Retain the table alongside its rotations so its identity cannot be recycled.
+        _, rotation = reuse(
+            (
+                "rotation",
+                self.start.utc.jd1,
+                self.start.utc.jd2,
+                id(self.table),
+                seconds.dtype.str,
+                seconds.tobytes(),
+            ),
+            len(seconds) * 80,
+            lambda: (self.table, self._rotation(seconds)),
+        )
+        position = np.einsum("nij,nj->ni", rotation, inertial)
+        normal = rotation @ self.normal
+        radial = position / np.linalg.norm(position, axis=1)[:, None]
+        return position, np.cross(normal, radial), normal
+
+    def _rotation(self, seconds: Vector) -> Vector:
+        from astropy import units
+
         t = self.start + seconds * units.s
         table = self.table
         dut, status = table.ut1_utc(t, return_status=True)
@@ -113,10 +141,7 @@ class Ephemeris:
         rotation = erfa.c2t06a(
             t.tt.jd1, t.tt.jd2, t.ut1.jd1, t.ut1.jd2, xp.to_value("rad"), yp.to_value("rad")
         )
-        position = np.einsum("nij,nj->ni", rotation, inertial)
-        normal = rotation @ self.normal
-        radial = position / np.linalg.norm(position, axis=1)[:, None]
-        return position, np.cross(normal, radial), normal
+        return np.asarray(rotation, dtype=float)
 
 
 class PathInputs(Contract):
@@ -205,7 +230,11 @@ def site_axes(site: Station) -> tuple[Vector, Vector, Vector, Vector]:
 def observation(
     inputs: PairInputs, params: ObservationSettings, *, include_samples: bool = False
 ) -> PairOutput:
-    ephemeris = Ephemeris(inputs.orbit, inputs.interval)
+    ephemeris = reuse(
+        ("design", inputs.orbit.model_dump_json(), inputs.interval.model_dump_json()),
+        8192,
+        lambda: Ephemeris(inputs.orbit, inputs.interval),
+    )
     samples, windows = evaluate_pair(
         ephemeris,
         inputs.interval,
@@ -226,7 +255,10 @@ def evaluate_pair(
     *,
     include_samples: bool = False,
 ) -> tuple[list[ExplainedSample], list[Window]]:
-    position, up, north, east = site_axes(station)
+    checkpoint(pair=True)
+    position, up, north, east = reuse(
+        ("axes", station.model_dump_json()), 512, lambda: site_axes(station)
+    )
     tilt, bearing = np.radians([mount.tilt_deg, mount.bearing_deg])
     duration = interval.seconds
     start = datetime.fromisoformat(interval.start)
@@ -280,13 +312,22 @@ def evaluate_pair(
     if include_samples:
         # Model 2 brackets changes on every evaluated instant, including display samples.
         checks = np.union1d(checks, times)
-    visible = evaluate(checks)[0] >= 0
+
+    def visibility(t: Vector) -> NDArray[np.bool_]:
+        flags = np.empty(len(t), dtype=bool)
+        for start_index in range(0, len(t), BLOCK):
+            checkpoint()
+            section = slice(start_index, start_index + BLOCK)
+            flags[section] = evaluate(t[section])[0] >= 0
+        return flags
+
+    visible = visibility(checks)
     switches = np.flatnonzero(visible[:-1] != visible[1:])
     lo, hi = checks[switches].copy(), checks[switches + 1].copy()
     if len(switches):
         while np.max(hi - lo) > params.tolerance_s:
             mid = (lo + hi) / 2
-            lower = (evaluate(mid)[0] >= 0) == visible[switches]
+            lower = visibility(mid) == visible[switches]
             lo, hi = np.where(lower, mid, lo), np.where(lower, hi, mid)
     boundaries = ((lo + hi) / 2).tolist()
     if visible[0]:

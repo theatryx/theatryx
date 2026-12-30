@@ -1,6 +1,7 @@
 import {$,esc as e} from "./forms.js";
 import {explore,button as b,options,table,fmt,sendFile,formats} from "./explore.js";
 
+import {tracked} from "./progress.js";
 const tabs=["Summary","Requirements","Performance","Resources","Trade studies","Data Explorer"];
 const badge=x=>'<strong class="m-badge '+e(x)+'">'+e(x)+'</strong>';
 const delta=(x,y)=>typeof x==="number"&&typeof y==="number"?(x>y?"+":"")+fmt(x-y):"—";
@@ -12,6 +13,8 @@ const colors=["#007565","#a84c06","#285ea4","#743ba2","#aa3358"];
 
 export function workspace(api,download,open,inspect,editor){
  const modal=$("mission"),body=$("m-body");
+ let detail="full";
+ const recommended=id=>["regional480","robustness25"].includes(id)?"summary":"full";
  let result,study,index=0,tab=0,panels=[],wide=[],overlay=true,query,library=[],generation=0,job;
  const request=(op,args={})=>api("mission/"+op,args);
  const call=(op,args={})=>request(op,{id:result.id,case:index,...args});
@@ -34,6 +37,7 @@ export function workspace(api,download,open,inspect,editor){
     items.forEach((x,i)=>bind("m-open-"+i,async()=>load(await request("open",{id:x.id}))));
  }
  async function load(data){
+    detail=data.cases[0].detail||"full";
     result=data;study=structuredClone(data.study);panels=[...study.dashboard.panels];wide=[];overlay=true;
     index=Math.min(1,result.cases.length-1);query={provider:"coverage"};
     library=(await request("templates")).items;
@@ -41,13 +45,13 @@ export function workspace(api,download,open,inspect,editor){
  }
  async function run(){
    if(job)throw Error("A study is already running.");
-   const token=crypto.randomUUID();job=token;
-   show("Running study",b("m-cancel","Cancel study"));
-   body.innerHTML='<h2>'+e(study.name)+'</h2><p>Evaluating '+Object.keys(study.designs).length+' design(s), including all declared requirements and goals.</p><progress></progress>';
-   bind("m-cancel",async()=>{await request("cancel",{id:token});message("Cancelling at the next calculation boundary…")});
+   job=true;
+   show("Running study");
+   body.innerHTML='<h2>'+e(study.name)+'</h2><p>'+e(detail)+' · Evaluating '+Object.keys(study.designs).length+' design(s)</p>';
+   const host=document.createElement("div");body.append(host);
    try{
-     const data=await request("run",{study,token});
-     if(modal.open&&$("m-cancel"))await load(data);
+     const data=await tracked(api,"mission/run",{study,detail},host);
+     if(modal.open&&host.isConnected)await load(data);
    }catch(err){if(modal.open){await configure();message(err.message)}}
    finally{job=null}
  }
@@ -55,7 +59,7 @@ export function workspace(api,download,open,inspect,editor){
    $("dialog").close();
    show("Loading study");
    try{
-     result=null;
+     result=null;detail=recommended(id);
      if(mode==="preview")return await load(await request("preview",{id}));
      study=await request("definition",{id});
      if(mode==="run")await run();else await configure();
@@ -64,8 +68,8 @@ export function workspace(api,download,open,inspect,editor){
  async function current(doc,analysis,exampleId){
    if(!analysis)throw Error("Select an analysis first.");
    const active=exampleId?await request("definition",{id:exampleId}):null;
-   result=null;
-   study={...active,name:doc.name,objective:active?.objective||"",analysis,designs:active?{Baseline:active.designs.Baseline,"Current design":doc}:{"Current design":doc},requirements:active?.requirements||[],objectives:active?.objectives||[],dashboard:active?.dashboard||{version:"1",panels:["requirements","windows","timeline","gaps"]}};
+   result=null;detail=$("detail").value;
+   study={...active,name:doc.name,objective:active?.objective||"",analysis,designs:active&&exampleId!=="robustness25"?{Baseline:active.designs.Baseline,"Current design":doc}:{"Current design":doc},requirements:active?.requirements||[],objectives:active?.objectives||[],dashboard:active?.dashboard||{version:"1",panels:["requirements","windows","timeline","gaps"]}};
    await configure();
  }
  function sync(){
@@ -95,12 +99,25 @@ export function workspace(api,download,open,inspect,editor){
      }).join("");
    }
    body.innerHTML='<div class="m-row">'+field("m-name","Study name",study.name)+field("m-question","Engineering question",study.objective)+'<label>Scheduler'+list("m-goal",["priority","count","deadline","coverage","energy","delivery","manual"],study.goal)+'</label></div>'+
+   '<div class="m-row"><label>Result detail'+list("m-detail",["full","summary"],detail)+'</label><span>Summary omits sample, platform state and relative geometry tables.</span></div><p id="m-work" role="status"></p>'+
    '<h3>Designs · '+e(study.analysis)+'</h3><p>'+e(study.change)+'</p>'+Object.entries(study.designs).map(([name,d],i)=>'<div class="m-row"><strong>'+e(name)+'</strong> '+e(d.name)+' · model '+e(d.model_version)+' · '+e(d.interval.start)+' — '+e(d.interval.end)+b("m-edit"+i,"Open editable copy")+b("m-remove"+i,"Remove")+'</div>').join("")+
    '<div class="m-row"><label>Add design<select id="m-source"><option value="">Current editor</option>'+sources.map((s,i)=>'<option value="'+i+'">'+e(s.kind+" · "+s.name)+'</option>').join("")+'</select></label>'+field("m-label","Design name","Design "+(Object.keys(study.designs).length+1))+b("m-source-add","Add copy")+'</div>'+
    (study.sweep?'<h3>Campaign · '+e(study.sweep.variables[0].path)+'</h3><div class="m-row">'+field("m-seed","Seed",study.sweep.seed,"number")+field("m-count","Trials",study.sweep.count,"number")+field("m-low","Low",study.sweep.variables[0].low,"number")+field("m-high","High",study.sweep.variables[0].high,"number")+'</div>':"")+
    '<h3>Requirements</h3><p>Example thresholds are illustrative. Uncheck Mandatory to track a limit as advisory. For new measures, run a study and choose a field in Data Explorer.</p>'+rules("requirements")+
    '<h3>Ranking goals · first goal wins, later goals break ties</h3>'+rules("objectives")+
    '<div class="m-row"><label>Load saved definition<input type="file" id="m-file" accept=".json"></label></div>';
+   const estimate=async()=>{
+     const target=$("m-work");
+     detail=$("m-detail").value;
+     try{
+       sync();
+       const p=await request("estimate",{study,detail});
+       target.textContent=p.pair_count+" design pairs · "+p.variants+" variants · "+p.estimated.toLocaleString()+" evaluations · "+p.retained_samples.toLocaleString()+" retained samples"+(p.unavailable.length?". Requires Full — "+p.unavailable.join(", "):"");
+     }catch(err){target.textContent=err.message}
+   };
+   $("m-detail").onchange=estimate;
+   if($("m-count"))$("m-count").onchange=estimate;
+   await estimate();
    bind("m-save",()=>{sync();download("study.json",JSON.stringify(study,null,2),"application/json")});
    $("m-file").onchange=async()=>{try{study=await request("validate",{study:JSON.parse(await $("m-file").files[0].text())});await configure()}catch(err){message(err.message)}};
    bind("m-run",async()=>{sync();await run()});
@@ -284,6 +301,10 @@ export function workspace(api,download,open,inspect,editor){
    else if(tab===4){
      body.innerHTML='<h2>'+e(result.conclusion)+'</h2><p>Mandatory checks must pass. Goals are applied from left to right. Equal values tie.</p>'+table(["Rank","Design","Status",...study.objectives.map(m=>m.name+" · "+m.direction),"Blocking limits",""],result.cases.map((d,i)=>[result.ranking.findIndex(g=>g.includes(d.name))+1||"—",e(d.name),badge(d.status),...d.objectives.map(m=>fmt(m.actual)+" "+e(m.unit)),d.checks.filter(m=>m.mandatory&&m.status!=="PASS").map(m=>e(m.name)).join(", "),b("choose"+i,"Inspect")]))+compare()+
       '<h3>Campaign distributions</h3>'+ (Object.keys(c.campaign).length?table(["Metric","Min","P05","Median","P95","Max"],Object.entries(c.campaign).map(([key,r])=>[e(key),...["min","p05","p50","p95","max"].map(k=>fmt(r[k]))]))+"Failed variants · "+c.failures:"No campaign in this study.");
+     if(result.id&&c.trials?.length){
+        body.insertAdjacentHTML("beforeend",'<h3>Replay a saved variant</h3><div class="m-row"><select aria-label="Campaign variant" id="m-trial">'+c.trials.map(t=>'<option value="'+t.index+'">Variant '+t.index+' · '+e(t.error||("Delivered "+fmt(t.metrics.delivered_mb)+" MB · "+fmt(t.metrics.coverage_s)+" s coverage"))+'</option>').join("")+'</select>'+b("m-replay","Rerun in Full")+'</div>');
+        bind("m-replay",async()=>{study=await call("replay",{variant:+$("m-trial").value});detail="full";await run()});
+     }
      result.cases.forEach((_,i)=>bind("choose"+i,()=>{index=i;return render(0)}));
    }else await explore({result,index,q:query,call,bind,download,reopen:evidence,saved:library.filter(x=>x.query).sort((a,b)=>Number(b.favorite)-Number(a.favorite)),saveQuery:async item=>{await save(item);await evidence(item.query);message("Query saved.")},
     draw:(node,rows,key,unit)=>plot(node,[{i:index,name:c.name,rows}],key,unit),
@@ -294,7 +315,7 @@ export function workspace(api,download,open,inspect,editor){
        return configure();
     }});
    if(ticket!==generation)return;
-   body.insertAdjacentHTML("afterbegin",'<div class="m-caption">'+e(study.name)+' · '+(study.example_id?"Illustrative thresholds · ":"")+(result.id?"Snapshot":"Bundled preview · Run study for full data")+' · '+e(result.created)+'</div>'+c.warnings.map(w=>'<p class="m-alert">'+e(w)+'</p>').join(""));
+   body.insertAdjacentHTML("afterbegin",'<div class="m-caption">'+e(study.name)+' · '+(c.detail==="summary"?"Summary · Rerun in Full for sample and state tables · ":"")+(study.example_id?"Illustrative thresholds · ":"")+(result.id?"Snapshot":"Bundled preview · Run study for full data")+' · '+e(result.created)+'</div>'+c.warnings.map(w=>'<p class="m-alert">'+e(w)+'</p>').join(""));
    c.checks.forEach((_,i)=>bind("m-evidence"+i,()=>evidence(study.requirements[i].query)));
    bind("m-performance",()=>render(2));bind("m-trades",()=>render(4));bind("m-data",()=>render(5));
  }

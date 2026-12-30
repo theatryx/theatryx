@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 from ..contracts import Contract
 from ..errors import MissionError
 from ..mission import MAX_BYTES
+from .execution import STUDY_LIMIT, Cancelled, Detail, Progress, silent, validate_detail
 from .models import Scenario
 
 
@@ -146,11 +147,14 @@ def campaign(
     preview: bool = False,
     *,
     cancel: Callable[[], bool] = lambda: False,
+    progress: Progress = silent,
+    detail: Detail = "full",
 ) -> dict[str, Any]:
     import numpy as np
 
     from . import _preflight, plan, run_analysis
-    from .science import MAX_EVALUATIONS
+
+    validate_detail(detail)
 
     rows = generate(s, spec)
     total = 0
@@ -158,7 +162,9 @@ def campaign(
         if "error" in row:
             continue
         try:
-            estimate = _preflight(Scenario.model_validate(row["scenario"]), analysis)["estimated"]
+            estimate = _preflight(
+                Scenario.model_validate(row["scenario"]), analysis, detail=detail
+            )["estimated"]
             row["estimated"] = estimate
             total += estimate
         except (ValueError, MissionError) as exc:
@@ -169,14 +175,15 @@ def campaign(
         analysis=analysis,
         goal=goal,
         estimated=total,
-        limit=MAX_EVALUATIONS,
+        limit=STUDY_LIMIT,
+        detail=detail,
         runs=rows,
     )
     if preview:
         return result
-    if total > MAX_EVALUATIONS:
+    if total > STUDY_LIMIT:
         raise ValueError(
-            "Campaign exceeds 200,000 estimated evaluations. Reduce variants or shorten the interval."
+            "Campaign exceeds 6,000,000 estimated evaluations. Reduce variants or shorten the interval."
         )
     stats: dict[str, list[float]] = {}
     for row in rows:
@@ -186,7 +193,11 @@ def campaign(
             continue
         try:
             doc = Scenario.model_validate(row["scenario"])
-            report = run_analysis(doc, analysis)
+            progress(dict(phase="Campaign", completed=row["index"], total=len(rows)))
+            report = run_analysis(doc, analysis, detail=detail, cancel=cancel)
+            row["mission_sha256"] = report["result"]["mission_sha256"]
+            row["environment"] = report["result"]["environment"]
+            row["warnings"] = report.get("warnings", [])
             coverage = report["coverage"]["steps"]["coverage"]["output"]["targets"]
             valid = [v for v in coverage.values() if v]
             metrics = dict(
@@ -194,7 +205,9 @@ def campaign(
                 longest_gap_s=max(v["longest_gap_seconds"] for v in valid),
             )
             if doc.engineering and doc.engineering.requests:
-                scheduled = plan(report, goal)
+                scheduled = plan(report, goal, cancel=cancel)
+                row["rejections"] = scheduled["rejected"]
+                row["deliveries"] = scheduled["deliveries"]
                 metrics.update(
                     {
                         k: scheduled[k]
@@ -214,8 +227,11 @@ def campaign(
             row["input_sha256"] = report["result"]["input_sha256"]
             for k, val in metrics.items():
                 stats.setdefault(k, []).append(val)
+        except Cancelled:
+            raise
         except (ValueError, MissionError, OverflowError) as exc:
             row["error"] = str(exc)
+    progress(dict(phase="Campaign", completed=len(rows), total=len(rows)))
     result["failures"] = sum("error" in row for row in rows)
     result["summary"] = {
         k: dict(

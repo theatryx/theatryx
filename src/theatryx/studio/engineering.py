@@ -9,9 +9,11 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import get_sun
 from astropy.time import Time
+from numpy.typing import NDArray
 
 from ..contracts import Capability, Contract, NoParameters
 from ..packages import A_M, E2
+from .execution import BLOCK, checkpoint, reuse
 from .models import (
     ConstellationMember,
     EarthOrientation,
@@ -105,6 +107,7 @@ def rotate(a: Vector, b: Vector, deg: Vector) -> tuple[Vector, Vector]:
 
 class Motion:
     def __init__(self, endpoint: Endpoint, interval: Interval):
+        self.key = endpoint.model_dump_json(), interval.model_dump_json()
         self.body = endpoint.body
         self.profile = endpoint.profile
         self.interval = interval
@@ -121,6 +124,14 @@ class Motion:
         self.att_times = [time_delta(interval.start, w.time) for w in self.profile.attitude]
 
     def pose(self, t: Vector) -> Pose:
+        checkpoint()
+        return reuse(
+            ("pose", self.key, t.dtype.str, t.tobytes()),
+            len(t) * 104 + len(self.key[0]),
+            lambda: self._pose(t),
+        )
+
+    def _pose(self, t: Vector) -> Pose:
         if self.orbit:
             pos, f, s = self.orbit.state(t)
             return Pose(pos, -unit(pos), f, s)
@@ -242,7 +253,8 @@ def illumination(t: Vector, interval: Interval, target: Pose) -> Vector:
     )
 
 
-def observe(inputs: Inputs, params: Settings) -> Output:
+def observe(inputs: Inputs, params: Settings, *, summary: bool = False) -> Output:
+    checkpoint(pair=True)
     span = inputs.interval
     duration = span.seconds
     a, b = Motion(inputs.observer, span), Motion(inputs.target, span)
@@ -393,16 +405,27 @@ def observe(inputs: Inputs, params: Settings) -> Output:
             availability.append((label, periods))
             knots.extend(t for bounds in periods for t in bounds)
     checks = np.union1d(checks, [v for v in knots if 0 < v < duration])
-    _, initial, raw = evaluate(checks)
+
+    def visibility(t: Vector) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        raw = np.empty(len(t), dtype=bool)
+        valid = np.empty_like(raw)
+        for index in range(0, len(t), BLOCK):
+            checkpoint()
+            section = slice(index, index + BLOCK)
+            _, margins, raw[section] = evaluate(t[section])
+            valid[section] = np.logical_and.reduce([v >= 0 for v in margins.values()])
+        return raw, valid
+
+    raw, valid = visibility(checks)
 
     def intervals(geometric: bool) -> list[tuple[float, float]]:
-        flags = raw if geometric else np.logical_and.reduce([v >= 0 for v in initial.values()])
+        flags = raw if geometric else valid
         indexes = np.flatnonzero(flags[:-1] != flags[1:])
         lo, hi = checks[indexes].copy(), checks[indexes + 1].copy()
         while len(lo) and np.max(hi - lo) > params.tolerance_s:
             mid = (lo + hi) / 2
-            _, m, geo = evaluate(mid)
-            visible = geo if geometric else np.logical_and.reduce([v >= 0 for v in m.values()])
+            geo, usable_flags = visibility(mid)
+            visible = geo if geometric else usable_flags
             lower = visible == flags[indexes]
             lo, hi = np.where(lower, mid, lo), np.where(lower, hi, mid)
         bounds = ((lo + hi) / 2).tolist()
@@ -442,7 +465,12 @@ def observe(inputs: Inputs, params: Settings) -> Output:
                 allowed.append((left, right))
     dwell = max(sensor.dwell_s, camera.exposure_ms / 1000 if camera else 0.0)
     usable = windows([(left, right) for left, right in allowed if right - left >= dwell])
-    metrics, margins, _ = evaluate(times)
+    if summary:
+        times = times[:0]
+        metrics: dict[str, Vector] = {}
+        margins: dict[str, Vector] = {}
+    else:
+        metrics, margins, _ = evaluate(times)
     for key, periods in availability:
         margins[key + "_available_s"] = np.maximum.reduce(
             [np.minimum(times - x, y - times) for x, y in periods]
@@ -454,6 +482,8 @@ def observe(inputs: Inputs, params: Settings) -> Output:
         margins["continuous_dwell_s"] = continuous - dwell
     samples = []
     for i, t in enumerate(times):
+        if i % 1024 == 0:
+            checkpoint()
         values = {k: float(v[i]) for k, v in metrics.items()}
         checks_at_time = {k: float(v[i]) for k, v in margins.items()}
         failures = [k for k, v in checks_at_time.items() if v < 0]

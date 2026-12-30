@@ -31,6 +31,10 @@ def _parser() -> argparse.ArgumentParser:
     src = study.add_mutually_exclusive_group(required=True)
     src.add_argument("--example")
     src.add_argument("--file", type=Path)
+    src.add_argument("--replay", type=Path, help="Saved campaign study snapshot")
+    study.add_argument("--case", type=int, default=0)
+    study.add_argument("--variant", type=int, help="Zero-based variant index for replay")
+    study.add_argument("--detail", choices=["full", "summary"], default="full")
     study.add_argument("--out", type=Path, required=True)
     data = commands.add_parser("data", help="List providers or export a saved study selection")
     data.add_argument("snapshot", type=Path)
@@ -53,6 +57,7 @@ def _parser() -> argparse.ArgumentParser:
         tool.add_argument("path", type=Path)
         if op != "variants":
             tool.add_argument("--analysis", required=True)
+            tool.add_argument("--detail", choices=["full", "summary"], default="full")
             tool.add_argument("--goal", default="priority")
         if op != "plan":
             tool.add_argument("--spec", type=Path, required=True)
@@ -104,6 +109,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     action = actions.add_parser("run")
     action.add_argument("path", type=Path)
+    action.add_argument("--detail", choices=["full", "summary"], default="full")
     action.add_argument("--analysis", required=True, help="Saved analysis ID")
     action.add_argument("--save-as", help="Store an immutable named run in the local library")
     listing = actions.add_parser("runs", help="List named runs")
@@ -160,12 +166,20 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "study":
             from .studio import Study, example_study, run_study
 
-            st = (
-                example_study(args.example)
-                if args.example
-                else Study.model_validate_json(args.file.read_bytes())
-            )
-            snapshot = run_study(st)
+            if args.replay:
+                from .studio.decisions import StudyResult, replay_variant
+
+                saved = StudyResult.model_validate_json(args.replay.read_bytes())
+                if args.variant is None or not 0 <= args.case < len(saved.cases):
+                    raise ValueError("Choose a valid --case and --variant")
+                st = replay_variant(saved.cases[args.case], args.variant)
+            else:
+                st = (
+                    example_study(args.example)
+                    if args.example
+                    else Study.model_validate_json(args.file.read_bytes())
+                )
+            snapshot = run_study(st, detail=args.detail)
             with args.out.open("xb") as stream:
                 stream.write(snapshot.model_dump_json().encode())
             result = {
@@ -214,10 +228,17 @@ def main(argv: list[str] | None = None) -> int:
                     result = generate(load_scenario(args.path), spec)
                 elif args.operation == "campaign":
                     result = campaign(
-                        load_scenario(args.path), args.analysis, spec, args.goal, args.preview
+                        load_scenario(args.path),
+                        args.analysis,
+                        spec,
+                        args.goal,
+                        args.preview,
+                        detail=args.detail,
                     )
                 else:
-                    report = run_analysis(load_scenario(args.path), args.analysis)
+                    report = run_analysis(
+                        load_scenario(args.path), args.analysis, detail=args.detail
+                    )
                     result = {
                         "scenario": report["scenario"],
                         "analysis": args.analysis,
@@ -326,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
                     stream.write(raw)
                 result = {"created": str(args.output)}
             else:
-                report = run_analysis(load_scenario(args.path), args.analysis)
+                report = run_analysis(load_scenario(args.path), args.analysis, detail=args.detail)
                 result = (
                     {"id": Library(args.library).record(args.save_as, report), "report": report}
                     if args.save_as
@@ -358,6 +379,9 @@ def main(argv: list[str] | None = None) -> int:
                 result = run(mission, registry)
         print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
         return 0
+    except KeyboardInterrupt:
+        print(json.dumps({"status": "cancelled"}), file=sys.stderr)
+        return 130
     except (OSError, MissionError, ValueError) as exc:
         error = (
             exc

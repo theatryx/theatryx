@@ -88,7 +88,13 @@ function notify(message) {
   $("notice").hidden = false;
   noticeTimer = setTimeout(() => ($("notice").hidden = true), 7000);
 }
+import {tracked} from "./progress.js";
+$("detail").onchange=checkAnalysis;
 async function api(path, body) {
+  if (["run","plan","campaign"].includes(path)&&!body.token) {
+    const host=$("dialog").open ? $("fields") : $("run-state").parentElement;
+    return tracked(api,path,{...body,detail:$("detail").value},host);
+  }
   if (body !== undefined) return request(path, body);
   try {
     return await request(path);
@@ -153,6 +159,7 @@ function stop() {
 }
 function openDoc(d, id = null, rev = null, initial = null) {
   missionExample=null;
+  $("detail").value="full";
   $("guide").hidden = true;
   $("notice").hidden = true;
   stop();
@@ -813,6 +820,7 @@ function updateToolbar() {
   for (const id of ["add-platform","add-sensor","add-analysis"]) $(id).disabled=pending||running;
   $("configure").disabled = !active || pending;
   const selector = $("active-analysis");
+  $("detail").disabled=running;
   selector.disabled = running || pending || !active;
   selector.innerHTML = active ? Object.entries(doc.analyses).map(([id, a]) =>
     `<option value="${esc(id)}">${esc(a.name)}</option>`).join("") : "<option>No analysis</option>";
@@ -823,7 +831,7 @@ function updateToolbar() {
   button.textContent = running ? "Running…" : "Run analysis";
   const state = $("run-state");
   state.textContent = pending ? "Apply or revert properties" : running ? "Calculating…" :
-    failure ? "Run failed" : !active ? "Add an analysis" : checked?.error ? "Review setup" :
+    failure ? (/cancelled/i.test(failure)?"Cancelled":"Run failed") : !active ? "Add an analysis" : checked?.error ? "Review setup" :
     stale() ? "Inputs changed. Rerun to update." : !checked?.ready ? "Checking…" : report ? "Up to date" : "Ready";
   state.classList.toggle("warn", !!(pending || failure || stale() || checked?.error));
 }
@@ -839,7 +847,7 @@ async function checkAnalysis() {
   const a = analysis.settings;
   box.innerHTML = "<summary>Checking analysis setup…</summary>";
   try {
-    const data = await api("preflight", {scenario: doc, analysis: active});
+    const data = await api("preflight", {scenario: doc, analysis: active,detail:$("detail").value});
     if (generation !== checkGeneration) return;
     const { pairs, interval, duration_s, estimated, limit, excluded } = data;
     const fmt = n => n.toLocaleString("en-US");
@@ -856,9 +864,10 @@ async function checkAnalysis() {
     }
     box.innerHTML = `<summary><b>Setup</b> · ${pairs.length} ${pairs.length===1?"pair":"pairs"} · ${esc(interval.start)} – ${esc(interval.end)} · Model ${esc(doc.model_version)} · Sample ${a.sample_step_s} s · Search ${a.search_step_s} s · Tolerance ${a.tolerance_s} s · ${fmt(estimated)} / ${fmt(limit)} evaluations (est.)</summary>
       <div><p>${analysis.interval ? "Analysis" : "Scenario"} interval · ${duration_s} s · UTC</p>
+      <p>${data.detail==="summary"?"Summary keeps windows, coverage and engineering results. Choose Full for sample, state and relative geometry tables.":"Full · "+fmt(data.retained_samples)+" samples · about "+(data.estimated_sample_bytes/1048576).toFixed(1)+" MiB of sample data"}</p>
       <p><b>Observing sensor → target</b> · ${list.join(" · ")}</p>
       <p>${excluded} excluded (same platform type or different tracking target) · ${skipped.join(" · ")}${excluded > skipped.length ? " …" : ""}</p>
-      <p>Tracking pairs are independent. ${doc.model_version === "2" ? "Sample times also contribute to event detection." : "Samples and event searches use separate grids."} Short events can be missed.</p></div>`;
+      <p>Tracking pairs are independent. ${doc.model_version !== "1" ? "Sample times also contribute to event detection." : "Samples and event searches use separate grids."} Short events can be missed.</p></div>`;
     checked = {ready: true,pairs};
     navigatorPane.setPairs(pairs);
   } catch (e) {
@@ -878,6 +887,7 @@ async function run() {
   try {
     const next = await api("run", {scenario: doc, analysis: id, capture: true});
     if (current !== session || active !== id) return;
+    if (inputs !== relevant(doc,id)) return;
     report = next.report;
     runInputs = inputs;
     panel.show(report, next.id, null, stale());
@@ -979,6 +989,8 @@ $("mission-open").onclick=safe(()=>{
 });
 $("browse").onclick = safe(() => browse(api, study => {
   openDoc(structuredClone(study.base),null,null,study.analysis);
+  $("detail").value=study.plan.detail;
+  checkAnalysis();
   missionExample=study.id;
   $("guide").hidden=false;
   $("guide").onclick=()=>guide(study,doc,apply);

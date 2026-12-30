@@ -189,6 +189,13 @@ class TabulatedOrTLE:
 
 
 def provider(inputs: TrajectoryInputs) -> tuple[StateProvider, str, list[str]]:
+    from .execution import reuse
+
+    key = inputs.interval.model_dump_json(), inputs.orbit.model_dump_json()
+    return reuse(("trajectory", *key), 8192 + len(key[1]) * 12, lambda: _provider(inputs))
+
+
+def _provider(inputs: TrajectoryInputs) -> tuple[StateProvider, str, list[str]]:
     table, digest = earth_data()
     flags = ["final"]
     orientation = inputs.orbit.orientation

@@ -8,6 +8,33 @@ from .models import Scenario
 
 _LIBRARY = [
     (
+        "constellation35",
+        "Trade study",
+        "Spacecraft",
+        "Constellation Coverage Study",
+        "How long is the worst blackout for a 35-spacecraft fleet?",
+        "Widen the nadir half-angle from 20 to 35 degrees.",
+        "Compare the union of access intervals and the longest gap over one day.",
+    ),
+    (
+        "regional480",
+        "Trade study",
+        "Spacecraft",
+        "Regional Network Optimization",
+        "Can 24 spacecraft deliver two collections each across 20 sites in a day?",
+        "Use Summary. Increase storage from 100 to 150 MB and battery capacity from 15 to 20 Wh.",
+        "Check deliveries, storage peaks, energy reserves and rejected requests.",
+    ),
+    (
+        "robustness25",
+        "Trade study",
+        "Spacecraft",
+        "Mission Robustness Campaign",
+        "How often do five spacecraft deliver at least five collections by the deadline?",
+        "Run 25 seeded trials in Summary. Vary station mask, first battery charge and radio rate.",
+        "Inspect compliance, delivery percentiles and failures. Replay a trial in Full.",
+    ),
+    (
         "first",
         "Tutorial",
         "Spacecraft",
@@ -210,6 +237,8 @@ def example(key: str, variant: bool = False) -> Scenario:
     a = d["analyses"]["opportunities"]
     a["name"] = meta["title"]
     coast = d["facilities"]["coast"]
+    if key in {"constellation35", "regional480", "robustness25"}:
+        return scale_example(d, key, variant)
     if key == "first":
         a["settings"]["sample_step_s"] = 30 if variant else 60
     elif key == "camera":
@@ -261,6 +290,79 @@ def example(key: str, variant: bool = False) -> Scenario:
         d["analyses"]["opportunities"]["sensors"] = list(d["sensors"])[: 6 if variant else 3]
     else:
         configure(d, key, variant)
+    return Scenario.model_validate(d)
+
+
+def scale_example(d: dict[str, Any], key: str, alternative: bool) -> Scenario:
+    """One day of synthetic observations, including explicitly scoped radio links."""
+    from copy import deepcopy
+
+    from . import WalkerDesign, add_constellation
+
+    simple = key == "constellation35"
+    planes, members, count = (
+        (5, 7, 1) if simple else (3, 8, 20) if key == "regional480" else (1, 5, 7)
+    )
+    d["interval"]["end"] = "2025-01-02T00:00:00Z"
+    a = d["analyses"]["opportunities"]
+    a.update(sensors=[], targets=[])
+    coast = d["facilities"].pop("coast")
+    for i in range(count):
+        location = dict(coast["location"], longitude_deg=(-62 + 360 * i / count + 180) % 360 - 180)
+        d["facilities"][f"site_{i}"] = dict(coast, name=f"Site {i}", location=location)
+    d.update(satellites={}, sensors={})
+    design = WalkerDesign(
+        pattern="delta",
+        planes=planes,
+        satellites_per_plane=members,
+        phasing=3 if simple else 1 if planes > 1 else 0,
+        altitude_km=600,
+        inclination_deg=52,
+        epoch=d["interval"]["start"],
+        ascending_node_deg=0,
+        argument_of_latitude_deg=0,
+    )
+    d = add_constellation(
+        Scenario.model_validate(d),
+        "Benchmark",
+        design,
+        sensor_half_angle_deg=(35 if alternative else 20) if simple else None,
+    ).model_dump()
+    if not simple:
+        template = example("delivery").model_dump()
+        base = template["engineering"]
+        d.update(scenario_version="3", model_version="3")
+        e: dict[str, Any] = dict(platforms={}, sensors={}, requests={})
+        d["engineering"] = e
+        for j, pid in enumerate(d["satellites"]):
+            profile = deepcopy(base["platforms"]["surveyor"])
+            if alternative:
+                profile["storage"]["capacity_mb"] = 150
+                profile["power"].update(capacity_wh=20, initial_wh=20)
+            e["platforms"][pid] = profile
+            # One radio aimed at site 0, one tracking channel per observation site.
+            for i, site in enumerate(d["facilities"]):
+                source = "camera" if i else "downlink"
+                sid = f"link_{j}_{i}"
+                d["sensors"][sid] = dict(
+                    template["sensors"][source],
+                    platform=pid,
+                    target=site,
+                    name=f"{source} {j} to {site}",
+                )
+                e["sensors"][sid] = deepcopy(base["sensors"][source])
+            for n in range(2):
+                target = 1 + (j + n) % (count - 1)
+                e["requests"][f"collect_{j}_{n}"] = dict(
+                    base["requests"]["survey"],
+                    sensor=f"link_{j}_{target}",
+                    target=f"site_{target}",
+                    priority=2 - n,
+                    receiver="site_0",
+                    transfer_via=f"link_{j}_0",
+                    deadline=d["interval"]["end"],
+                )
+    d["analyses"]["opportunities"].update(sensors=list(d["sensors"]), targets=list(d["facilities"]))
     return Scenario.model_validate(d)
 
 

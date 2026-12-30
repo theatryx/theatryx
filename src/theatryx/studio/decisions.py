@@ -9,6 +9,7 @@ from typing import Any, Literal, Self
 from pydantic import Field, model_validator
 
 from ..contracts import Capability, Contract, NoParameters
+from .execution import STUDY_LIMIT, Detail, Progress, execution, silent
 from .models import Scenario
 from .providers import DataQuery, Row, number, query_data
 from .studies import example, examples
@@ -225,34 +226,95 @@ ASSESS = Capability(
 )
 
 
-def run_study(study: Study, cancel: Callable[[], bool] = lambda: False) -> StudyResult:
-    from . import _preflight, campaign, plan, run_analysis
+def estimate_study(study: Study, detail: Detail = "full") -> Row:
+    from . import _preflight, campaign
+
+    total = retained = size = pairs = variants = 0
+    for s in study.designs.values():
+        est = _preflight(s, study.analysis, detail=detail)
+        total += est["estimated"]
+        pairs += len(est["pairs"])
+        retained += est["retained_samples"]
+        size += est["estimated_sample_bytes"]
+        if study.sweep:
+            sweep = campaign(s, study.analysis, study.sweep, study.goal, True, detail=detail)
+            total += sweep["estimated"]
+            variants += len(sweep["runs"])
+        if total > STUDY_LIMIT or retained > 200000:
+            raise ValueError(
+                "Study exceeds 6,000,000 evaluations or 200,000 retained samples. Reduce designs or variants, or use Summary."
+            )
+    omitted = [
+        m.name
+        for m in [*study.requirements, *study.objectives]
+        if detail == "summary" and m.query.provider in {"samples", "state", "relative"}
+    ]
+    return dict(
+        detail=detail,
+        estimated=total,
+        limit=STUDY_LIMIT,
+        pair_count=pairs,
+        variants=variants,
+        retained_samples=retained,
+        estimated_sample_bytes=size,
+        unavailable=omitted,
+    )
+
+
+def replay_variant(case: Case, index: int) -> Study:
+    rows = case.batch.get("runs", [])
+    if not 0 <= index < len(rows) or "scenario" not in rows[index]:
+        raise ValueError("Choose a variant with valid saved inputs")
+    return Study(
+        name=f"Replay variant {index}",
+        analysis=case.batch["analysis"],
+        goal=case.batch["goal"],
+        designs={"Replay": Scenario.model_validate(rows[index]["scenario"])},
+    )
+
+
+def run_study(
+    study: Study,
+    cancel: Callable[[], bool] = lambda: False,
+    *,
+    detail: Detail = "full",
+    progress: Progress = silent,
+) -> StudyResult:
+    from . import campaign, plan, run_analysis
     from .reports import compare_runs
     from .state_data import sample_states
 
     study = Study.model_validate(study.model_dump())
-    total = 0
-    for s in study.designs.values():
-        total += _preflight(s, study.analysis)["estimated"]
-        if study.sweep:
-            total += campaign(s, study.analysis, study.sweep, study.goal, True)["estimated"]
-        if total > 200000:
-            raise ValueError("Study exceeds 200,000 evaluations. Reduce designs or variants.")
+    estimate_study(study, detail)
     cases: list[Case] = []
     ranks: dict[tuple[float, ...], list[str]] = {}
     for name, s in study.designs.items():
         if cancel():
             raise ValueError("Study cancelled")
-        r = run_analysis(s, study.analysis)
-        schedule = plan(r, study.goal) if s.engineering and s.engineering.requests else {}
+        r = run_analysis(s, study.analysis, cancel=cancel, progress=progress, detail=detail)
+        schedule = (
+            plan(r, study.goal, cancel=cancel, progress=progress)
+            if s.engineering and s.engineering.requests
+            else {}
+        )
         if cancel():
             raise ValueError("Study cancelled")
         batch = (
-            campaign(s, study.analysis, study.sweep, study.goal, cancel=cancel)
+            campaign(
+                s,
+                study.analysis,
+                study.sweep,
+                study.goal,
+                cancel=cancel,
+                progress=progress,
+                detail=detail,
+            )
             if study.sweep
             else {}
         )
-        states, relative = sample_states(s, r)
+        progress(dict(phase="Mission results", completed=len(cases), total=len(study.designs)))
+        with execution(cancel, progress, 0):
+            states, relative = sample_states(s, r) if detail == "full" else ([], [])
         raw = Case(
             name=name,
             report=r,
@@ -322,7 +384,50 @@ def example_study(key: str) -> Study:
         )
         reqs.append(Requirement(name=name, field=field, query=q, op=op, limit=limit))
 
-    if key == "network":
+    if key == "constellation35":
+        add("Longest blackout", "longest_gap_seconds", 21600, "site_0", "<=")
+        panels.insert(2, "union")
+    elif key == "regional480":
+        add("Delivered by midnight", "delivered_mb", 2880, provider="planning")
+        add("Minimum reserve", "battery_wh", 4, provider="resources", stat="min")
+        panels = [
+            "requirements",
+            "tasks",
+            "delivery",
+            "resources:battery_wh",
+            "resources:storage_mb",
+            "rejections",
+        ]
+    elif key == "robustness25":
+        sweep = dict(
+            seed=42,
+            count=25,
+            variables=[
+                dict(path="facilities.site_0.minimum_elevation_deg", low=5.0, high=35.0),
+                dict(
+                    path=f"engineering.platforms.{next(iter(a.satellites))}.power.initial_wh",
+                    low=6.0,
+                    high=15.0,
+                ),
+                dict(path="engineering.sensors.link_0_0.radio.rate_mbps", low=0.5, high=8.0),
+            ],
+        )
+        add(
+            "Trials delivering five collections",
+            "deliveries_complete",
+            80,
+            provider="campaign",
+            stat="compliance_pct",
+            threshold=5.0,
+        )
+        panels = [
+            "requirements",
+            "campaign:deliveries_complete",
+            "delivery",
+            "resources:battery_wh",
+            "rejections",
+        ]
+    elif key == "network":
         add("Longest blackout", "longest_gap_seconds", 80, "surveyor", "<=", minutes=True)
         add("Coverage", "percent", 20, "surveyor")
         add("Combined access", "covered_seconds", 30, "surveyor", minutes=True)
@@ -438,7 +543,9 @@ def example_study(key: str) -> Study:
         objective=meta["question"],
         example_id=key,
         change=meta["change"],
-        designs={"Baseline": a, "Alternative": b},
+        designs={"Baseline": a}
+        if key in {"robustness25", "regional480"}
+        else {"Baseline": a, "Alternative": b},
         requirements=reqs,
         objectives=[goal],
         dashboard=DashboardTemplate(panels=panels),

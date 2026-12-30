@@ -1,6 +1,12 @@
 # Mission Results in Studio
 
-Core 0.0.2 has a separate **study v1** document. Existing scenario versions 1–3, observation settings and earlier mission documents retain their meanings. Use a new Studio library for evaluation. The case studies use synthetic inputs and illustrative targets. A successful check is conditional on the declared model.
+## Choosing detail
+
+Use Full for sample margins, position and relative geometry queries. Summary retains windows, coverage, gaps, resource traces, delivery records and decision evidence. The event solver uses the same settings in both modes. Missing series produce an undetermined requirement and cannot establish a ranking. A saved Summary snapshot cannot supply individual samples. Re-run the selected design or campaign trial in Full.
+
+`run_analysis`, `run_study` and `campaign` accept keyword arguments `detail="full"` (default) or `detail="summary"`, `cancel` (a zero-argument predicate) and `progress` (a callback receiving phase, completed and total). Scenario run, plan and campaign and the study CLI accept `--detail`. Interrupt with Ctrl+C. In Studio the regional and robustness recipes open in Summary. Review the estimate in Study setup. Data Explorer displays 100 rows per page and exports the entire selected query.
+
+Core 0.0.3 has a separate **study v1** document. Existing scenario versions 1–3, observation settings and earlier mission documents retain their meanings. Use a new Studio library for evaluation. The case studies use synthetic inputs and illustrative targets. A successful check is conditional on the declared model.
 
 ## Walk through a decision
 
@@ -60,7 +66,7 @@ with open("gain.json", "xb") as output:
 - Dataset fields come from stored evidence. Empty results can indicate unavailable modeling or no matching events. UTC filters include endpoints and retain complete overlapping windows. Native spacing is the default. Resampling interpolates numeric fields linearly within a series, using the short arc for longitude and azimuth. Other sample attributes may be missing between native points. Interpolation does not refine events or normalize axes. Station availability and resource histories retain their own event times. Decimal MB and GB are used. Column aliases do not change units.
 - Arithmetic supports compatible addition and subtraction, multiplication, division, trailing sample means, running sums and trapezoidal integration per object series. A scalar offset is in the left field's units. Division by zero returns missing. Group statistics use population standard deviation, RMS, linear percentiles and sample fractions at or above a threshold. Duration above or below uses linear crossings, excluding a segment exactly on the threshold. Integrals use seconds. The calculator accepts structured operations only. Use a continuous native series for mission decisions.
 - studio.requirements v1 evaluates full precision. A minimum uses actual minus limit, a maximum uses limit minus actual. Range uses the smaller margin and equality uses negative absolute error. Zero passes. Missing or contradictory evidence is undetermined. Any mandatory failure blocks feasibility. With no mandatory checks a design is unassessed. Advisory failures remain visible. Feasible designs with complete objective values are ranked lexicographically in the specified directions. Equal vectors tie. No implicit cost, weighting or engineering preference is added.
-- Studies support up to ten designs and 200,000 total estimated evaluations, including campaigns. The local server also limits request size. Cancellation takes effect between computations. Large datasets and exports use memory. The zipped evidence includes scenarios and full run data. Review before sharing.
+- Studies support up to ten designs and 6,000,000 total estimated evaluations and 200,000 retained sample rows, including campaigns. The local server also limits request size. Cancellation is checked at pair, time block, refinement, request and trial boundaries. Large datasets and exports use memory. The zipped evidence includes scenarios and the data retained for the selected mode. Review before sharing.
 
 ## Exports and reproduction
 

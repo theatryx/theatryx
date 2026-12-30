@@ -1,5 +1,11 @@
 # Changes
 
+## 0.0.3
+
+- Share trajectories and Earth orientation calculations within each run. Evaluate event grids in bounded blocks while preserving boundary refinement.
+- Choose Full or Summary in Studio, the SDK and CLI. Estimate study workloads, follow progress and cancel active jobs.
+- Compare constellation coverage, inspect constraint-limited regional deliveries and replay exact campaign inputs from three new synthetic studies.
+
 ## 0.0.2
 
 - Recover interrupted startup imports once before editing. Retry interrupted reads once and keep writes single-attempt.

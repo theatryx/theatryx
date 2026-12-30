@@ -113,7 +113,7 @@ def test_preview_library():
     previews = json.loads(
         gzip.decompress(files("theatryx.studio").joinpath("previews.json.gz").read_bytes())
     )
-    assert len(previews) == len(examples()) == 19
+    assert len(previews) == len(examples()) == 22
     for key, preview in previews.items():
         st = example_study(key)
         assert st.model_dump(mode="json") == preview["study"]

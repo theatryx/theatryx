@@ -87,7 +87,12 @@ def test_http_contract(tmp_path, source):
         assert plan["pairs"] == [["camera", "coast"], ["telescope", "surveyor"]]
         assert plan["excluded"] == 2
         assert plan["estimated"] == 1448
-        assert plan["limit"] == 200_000
+        assert plan["limit"] == 250_000
+        assert plan["retained_samples"] == 362
+        compact = post(
+            "preflight", {"scenario": s, "analysis": "opportunities", "detail": "summary"}
+        )
+        assert compact["limit"] == 3_000_000 and compact["retained_samples"] == 0
         assert plan["duration_s"] == 10800
         assert plan["interval"] == s["interval"]
         assert Library(tmp_path).runs() == []

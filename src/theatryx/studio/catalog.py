@@ -59,7 +59,7 @@ def satnogs_record(row: dict[str, Any]) -> dict[str, Any]:
 
 def download(url: str) -> Any:
     with urlopen(
-        Request(url, headers={"User-Agent": "Theatryx-Studio/0.0.2", "Accept": "application/json"}),
+        Request(url, headers={"User-Agent": "Theatryx-Studio/0.0.3", "Accept": "application/json"}),
         timeout=6 if url.startswith(GP) else 20,
     ) as response:
         raw = response.read(MAX_DOWNLOAD + 1)

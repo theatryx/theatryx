@@ -1,6 +1,7 @@
 """Deterministic greedy placement with locked tasks and chronological resource accounting."""
 
 import math
+from bisect import bisect_right
 from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Any, Literal
@@ -10,6 +11,7 @@ import numpy as np
 from ..contracts import Capability, Contract, NoParameters
 from ..mission import Step
 from .engineering import Endpoint, Motion, bindings, dot
+from .execution import checkpoint
 from .models import Instrument, Interval, PlatformProfile, Scenario
 from .routes import time_delta
 from .science import DEPS, Vector
@@ -205,6 +207,12 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
         (c.sensor, c.target): [(seconds(w.start), seconds(w.end)) for w in c.windows]
         for c in inputs.opportunities.contacts
     }
+    # Preserve input order for externally supplied, nonchronological contacts.
+    endings = {
+        pair: ends
+        for pair, sequence in windows.items()
+        if (ends := [w[1] for w in sequence]) == sorted(ends)
+    }
     profiles = {
         i: e.platforms.get(i, PlatformProfile()) for i in s.facilities.keys() | s.satellites.keys()
     }
@@ -268,7 +276,11 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
         if (sid, target) not in windows:
             return None, "Include this compatible sensor and target in the active analysis"
         reason = "No usable window within request times"
-        for left, right in windows.get((sid, target), []):
+        opportunities = windows[sid, target]
+        first = bisect_right(endings.get((sid, target), []), earliest)
+        for index in range(first, len(opportunities)):
+            checkpoint()
+            left, right = opportunities[index]
             limit = min(right, deadline)
             t = max(earliest, left)
             for _ in range(2 * len(slots) + 12):
@@ -392,6 +404,7 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
 
     locked_tasks: list[Slot] = []
     for k in sorted(e.requests, key=lambda key: (order(key), key)):
+        checkpoint()
         r = e.requests[k]
         if not r.locked_start and locked_tasks:
             for reservation in locked_tasks:

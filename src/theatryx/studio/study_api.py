@@ -7,12 +7,15 @@ import json
 import sqlite3
 import uuid
 import zlib
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
 from importlib.resources import files
 from threading import Event, Lock
+from time import monotonic
 from typing import TYPE_CHECKING
 
-from .decisions import Study, StudyResult, example_study, run_study
+from .decisions import Study, StudyResult, estimate_study, example_study, replay_variant, run_study
 from .exports import FORMATS, export_study
 from .providers import DataQuery, Row, datasets, describe, query_data
 
@@ -43,6 +46,11 @@ def summary(result: StudyResult, key: str) -> Row:
         cases.append(
             dict(
                 name=c.name,
+                detail=c.report.get("detail", "full"),
+                trials=[
+                    dict(index=r["index"], error=r.get("error"), metrics=r.get("metrics", {}))
+                    for r in c.batch.get("runs", [])
+                ],
                 checks=c.checks,
                 objectives=c.objectives,
                 status=c.status,
@@ -90,8 +98,37 @@ def plot_data(result: StudyResult, names: list[str]) -> list[Row]:
     return series
 
 
-_jobs: dict[str, Event] = {}
+@dataclass
+class Job:
+    event: Event = field(default_factory=Event)
+    start: float = field(default_factory=monotonic)
+    status: Row = field(default_factory=lambda: dict(phase="Preflight", completed=0, total=1))
+
+    def progress(self, update: Row) -> None:
+        self.status = update
+
+    def check(self) -> None:
+        if self.event.is_set():
+            raise ValueError("Study cancelled")
+
+
+_jobs: dict[str, Job] = {}
 _lock = Lock()
+
+
+@contextmanager
+def active_job(data: Row) -> Iterator[Job]:
+    token = str(data.get("token", uuid.uuid4()))
+    task = Job()
+    with _lock:
+        if token in _jobs or len(_jobs) >= 2:
+            raise ValueError("A study is already running. Retry after it finishes.")
+        _jobs[token] = task
+    try:
+        yield task
+    finally:
+        with _lock:
+            _jobs.pop(token, None)
 
 
 def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
@@ -137,10 +174,15 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
         return dict(runs=lib.runs(), scenarios=lib.listing())
     if op == "source":
         return {"scenario": (lib.run(key) if data["kind"] == "run" else lib.open(key))["scenario"]}
-    if op == "cancel":
+    if op == "estimate":
+        return estimate_study(Study.model_validate(data["study"]), data.get("detail", "full"))
+    if op in {"cancel", "progress"}:
         with _lock:
-            if key in _jobs:
-                _jobs[key].set()
+            job = _jobs.get(key)
+            if job and op == "progress":
+                return dict(**job.status, elapsed_s=monotonic() - job.start)
+            if job:
+                job.event.set()
         return {}
     with closing(sqlite3.connect(lib.db)) as db, db:
         db.execute(
@@ -156,26 +198,22 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
             }
         if op == "run":
             study = Study.model_validate(data["study"])
-            token = str(data.get("token", uuid.uuid4()))
-            event = Event()
-            with _lock:
-                if token in _jobs or len(_jobs) >= 2:
-                    raise ValueError("A study is already running. Retry after it finishes.")
-                _jobs[token] = event
-            try:
-                result = run_study(study, event.is_set)
+            with active_job(data) as task:
+                result = run_study(
+                    study,
+                    task.event.is_set,
+                    detail=data.get("detail", "full"),
+                    progress=task.progress,
+                )
+                task.progress(dict(phase="Saving", completed=0, total=1))
                 key = uuid.uuid4().hex
                 response = summary(result, key)
                 raw = zlib.compress(result.model_dump_json().encode())
-                if event.is_set():
-                    raise ValueError("Study cancelled")
+                task.check()
                 db.execute(
                     "INSERT INTO studies VALUES (?,?,?,?)", (key, study.name, result.created, raw)
                 )
                 return response
-            finally:
-                with _lock:
-                    _jobs.pop(token, None)
         row = db.execute("SELECT data FROM studies WHERE id=?", (key,)).fetchone()
         if row is None:
             raise ValueError("Unknown study snapshot")
@@ -191,6 +229,8 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     if not 0 <= index < len(result.cases):
         raise ValueError("Unknown design")
     case = result.cases[index]
+    if op == "replay":
+        return replay_variant(case, int(data["variant"])).model_dump()
     if op == "report":
         return case.report
     q = DataQuery.model_validate(data.get("query", {"provider": "coverage"}))

@@ -12,6 +12,7 @@ import sys
 import time
 from importlib.metadata import version
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 from theatryx import MissionError
@@ -65,12 +66,20 @@ def workload(name: str) -> Scenario:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", required=True, choices=CASES)
+    parser.add_argument("--case", required=True, choices=[*CASES, "regional480", "robustness25"])
     name = parser.parse_args().case
-    scenario = workload(name)
+    from theatryx.studio import example_study, run_study
+
+    study = example_study(name) if name not in CASES else None
+    scenario = study.designs["Baseline"] if study else workload(name)
+    detail = "full" if name in {"coastal", "walker35"} else "summary"
     analysis = scenario.analyses["opportunities"]
     record: dict[str, Any] = dict(
         case=name,
+        detail=detail,
+        study_sha256=hashlib.sha256(study.model_dump_json().encode()).hexdigest()
+        if study
+        else None,
         python=platform.python_version(),
         system=platform.system(),
         machine=platform.machine(),
@@ -81,19 +90,57 @@ def main() -> None:
         seconds=scenario.interval.seconds,
         settings=analysis.settings.model_dump(),
     )
-    start = time.perf_counter()
+    phases: dict[str, float] = {}
+    phase = "Preflight"
+    start = last = time.perf_counter()
+
+    def progress(update: dict[str, Any]) -> None:
+        nonlocal last, phase
+        now = time.perf_counter()
+        phases[phase] = phases.get(phase, 0) + now - last
+        last, phase = now, update["phase"]
+
     try:
-        report = run_analysis(scenario, "opportunities")
-    except MissionError as exc:
-        record.update(status="error", code=exc.code, message=str(exc))
+        if study:
+            result = run_study(study, detail=detail, progress=progress)
+            case = result.cases[0]
+            report = case.report
+            record.update(
+                checks=case.checks,
+                completed=case.schedule["completed"],
+                delivered_mb=case.schedule["delivered_mb"],
+                rejected=len(case.schedule["rejected"]),
+                failures=case.batch.get("failures", 0),
+            )
+            if case.batch and (case.batch["failures"] or len(case.batch["runs"]) != 25):
+                raise ValueError("Incomplete benchmark campaign")
+            progress({"phase": "Serialization"})
+            record["output_bytes"] = len(result.model_dump_json().encode())
+        else:
+            if version("theatryx") == "0.0.2":
+                report = run_analysis(scenario, "opportunities")
+                record["detail"] = "full"
+            else:
+                report = run_analysis(scenario, "opportunities", detail=detail, progress=progress)
+            progress({"phase": "Serialization"})
+            record["output_bytes"] = len(json.dumps(report, allow_nan=False).encode())
+    except (MissionError, ValueError) as exc:
+        record.update(status="error", code=getattr(exc, "code", "invalid"), message=str(exc))
     else:
         record.update(status="success")
     record["elapsed_s"] = time.perf_counter() - start
+    progress({"phase": "Done"})
+    record["phases_s"] = phases
     if record["status"] == "success":
         record.update(
             mission_sha256=report["result"]["mission_sha256"],
             coverage=report["coverage"]["steps"]["coverage"]["output"]["targets"],
         )
+    import runpy
+
+    record["peak_bytes"] = runpy.run_path(str(Path(__file__).with_name("scale_suite.py")))[
+        "peak_bytes"
+    ]()
     print(json.dumps(record, sort_keys=True, allow_nan=False))
     if record["status"] != "success":
         sys.exit(1)

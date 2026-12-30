@@ -159,6 +159,7 @@ export function resultPanel(api, safe, download, inspect, open) {
 
   function events() {
     const gaps = view === "Gaps", samples = view === "Geometry";
+    if(samples&&report.detail==="summary")return "<p>Summary retained windows and coverage. Choose Full and rerun to inspect individual samples.</p>";
     const s = report.scenario;
     const groups = Object.entries(gaps ? targets(report) : report.pairs);
     const options = groups.map(([key, p]) =>
@@ -238,8 +239,8 @@ export function resultPanel(api, safe, download, inspect, open) {
       !report ? "<p>Run an analysis to see coverage, windows and gaps. Use Run history to open a saved result.</p>" :
       (view === "Compare" && diff ? "" : warnings(report)) +
       (view === "Compare" ? comparison() : view === "Overview" ? overview(report) : events());
-    body.innerHTML = message + content;
-    if(report?.scenario.engineering && view==="Overview"){
+    body.innerHTML = message + (report?.detail==="summary"?"<p>Summary · Sample histories omitted</p>":"") + content;
+    if(report?.scenario.engineering && view==="Overview" && report.detail!=="summary"){
       body.insertAdjacentHTML("beforeend","<h3>Engineering constraints</h3><p>Open a time in Geometry to inspect values and signed margins.</p>"+
         Object.entries(report.pairs).map(([key,p])=>{
           const o=report.result.steps[key].output,total=ws=>ws.reduce((n,w)=>n+w.duration_s,0).toFixed(2);

@@ -1,6 +1,25 @@
 # Studio engineering studies
 
-Core 0.0.2 contains 19 offline synthetic studies. Existing Studio studies retain their selected calculation. Use a new library for development work. A study using engineering settings needs scenario format 3, observation model 3 and a compatible installation. Keep a copy of the original before saving an upgrade.
+Core 0.0.3 contains 22 offline synthetic studies. Existing Studio studies retain their selected calculation. Use a new library for development work. A study using engineering settings needs scenario format 3, observation model 3 and a compatible installation. Keep a copy of the original before saving an upgrade.
+
+## One-day studies
+
+Use **Browse examples** and search for an example title. Review its requirements, run it locally and open **Mission Results**. These are illustrative exercises at 60 s sample spacing, 20 s event searches and 0.1 s boundary tolerance on 1 January 2025 UTC. The sites share a synthetic latitude and are equally spaced in longitude. Short contacts can still be missed.
+
+| Example | Investigation |
+| --- | --- |
+| Constellation Coverage Study | Compare 20° and 35° nadir cones on 35 spacecraft. Check the longest gap against six hours using the union of all contacts. |
+| Regional Network Optimization | Each of 24 spacecraft has 19 observation channels and one radio link, giving 480 pairs. Check whether 48 one-minute, 60 MB collections reach site 0 by midnight. Compare rejected requests against minimum charge and peak storage. Use the editable copy and Study guide to test larger batteries and storage. |
+| Mission Robustness Campaign | Each of five spacecraft has six observation channels and one radio link. Seed 42 varies the receiving mask, first spacecraft charge and first radio rate over 25 trials. Require five complete deliveries in 80% of trials. Inspect the distribution in Trade studies and replay one trial. |
+
+```shell
+theatryx study --example constellation35 --out coverage.json
+theatryx study --example regional480 --detail summary --out regional.json
+theatryx study --example robustness25 --detail summary --out campaign.json
+theatryx study --replay campaign.json --case 0 --variant 3 --out trial.json
+```
+
+Replay indexes start at zero. Choose a new output file. The saved resolved scenario, analysis and planning goal drive replay. Changes to the installed software can change results. Compare the recorded versions and hashes. A rejected request counts as an engineering outcome. A simulation error is recorded separately and excluded from metric percentiles.
 
 ## Run a study
 
@@ -69,7 +88,7 @@ Example sweep.json
 {"seed":73,"count":5,"variables":[{"path":"facilities.coast.minimum_elevation_deg","low":5,"high":20}]}
 ```
 
-Use low and high for uniform sampling. Add mean and sigma for bounded normal sampling, or replace bounds with choices for discrete values. Numeric UTC changes are offsets in seconds. For an existing fleet, analyses.opportunities.platform_count activates the first N selected observing platforms in selection order. Supply a pool as large as the desired maximum. Each sample is validated independently. The export includes seed, generator version, settings, draws, successful scenarios, errors and percentile summaries. Total covered time sums per-target union seconds. Campaigns allow at most 100 variants, 30 variables, 16 MiB estimated combined inputs and 200,000 estimated evaluations in total. Large-scale qualification remains open.
+Use low and high for uniform sampling. Add mean and sigma for bounded normal sampling, or replace bounds with choices for discrete values. Numeric UTC changes are offsets in seconds. For an existing fleet, analyses.opportunities.platform_count activates the first N selected observing platforms in selection order. Supply a pool as large as the desired maximum. Each sample is validated independently. The export includes seed, generator version, settings, draws, successful scenarios, errors and percentile summaries. Total covered time sums per-target union seconds. Campaigns allow at most 100 variants, 30 variables, 16 MiB estimated combined inputs and 6,000,000 estimated evaluations in total, including the baseline and any other designs in a study.
 
 Example route.json
 

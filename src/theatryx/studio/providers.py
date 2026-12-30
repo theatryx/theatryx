@@ -151,7 +151,7 @@ class DataQuery(Contract):
     delimiter: Literal[",", ";", "\t", "|"] = ","
 
 
-def datasets(c: Case) -> dict[str, list[Row]]:
+def datasets(c: Case, requested: str = "") -> dict[str, list[Row]]:
     r = c.report
     ds: dict[str, list[Row]] = {k: [] for k in LABELS}
     if not r:
@@ -191,7 +191,7 @@ def datasets(c: Case) -> dict[str, list[Row]]:
             ("geometric", out.get("geometric_windows", out["windows"])),
         ):
             ds[name].extend({**ids, **w} for w in windows)
-        for sample in out["samples"]:
+        for sample in out["samples"] if requested in ("", "samples") else []:
             row = {
                 **ids,
                 **{k: v for k, v in sample.items() if not isinstance(v, (list, dict))},
@@ -437,7 +437,9 @@ def derive(rows: list[Row], d: Derived, units: dict[str, str]) -> None:
 
 
 def query_data(case: Case, q: DataQuery) -> Row:
-    data = datasets(case)
+    if case.report.get("detail") == "summary" and q.provider in {"state", "relative", "samples"}:
+        raise ValueError("This dataset requires Full detail. Rerun the design in Full.")
+    data = datasets(case, q.provider)
     if q.provider not in data:
         raise ValueError("Unknown provider")
     source = data[q.provider]

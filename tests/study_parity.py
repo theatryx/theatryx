@@ -39,13 +39,16 @@ def check():
                 cli("examples", key, "--output", path, *(["--variant"] if v else []))
                 study = example(key, v)
                 assert load_scenario(path) == study
-                report = run_analysis(study, "opportunities")
-                actual = cli("run", path, "--analysis", "opportunities")
+                detail = "summary" if key in {"regional480", "robustness25"} else "full"
+                report = run_analysis(study, "opportunities", detail=detail)
+                actual = cli("run", path, "--analysis", "opportunities", "--detail", detail)
                 assert actual["scenario"] == report["scenario"]
                 for section in ("result", "coverage"):
                     assert actual[section]["steps"] == report[section]["steps"], key
                 if study.engineering and study.engineering.requests:
-                    result = cli("plan", path, "--analysis", "opportunities")["plan"]
+                    result = cli("plan", path, "--analysis", "opportunities", "--detail", detail)[
+                        "plan"
+                    ]
                     reference = plan(report)
                     assert (
                         result["tasks"] == reference["tasks"]

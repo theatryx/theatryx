@@ -115,13 +115,15 @@ class Library:
             ).fetchone()
             return json.loads(row[0]) if row else None
 
-    def record(self, name: str | None, report: dict[str, Any]) -> str:
+    def record(self, name: str | None, report: dict[str, Any], *, job: Any = None) -> str:
         import zlib
 
         if name is not None and (not isinstance(name, str) or not 1 <= len(name.strip()) <= 150):
             raise ValueError("Give the run a name of 1 to 150 characters")
         key = uuid.uuid4().hex
         data = zlib.compress(json.dumps(report, allow_nan=False).encode())
+        if job:
+            job.check()
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute(
                 "INSERT INTO runs VALUES (?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
@@ -315,6 +317,7 @@ class Handler(BaseHTTPRequestHandler):
                 "index.html",
                 "app.css",
                 "app.js",
+                "progress.js",
                 "startup.js",
                 "mission.js",
                 "mission.css",
@@ -501,7 +504,13 @@ class Handler(BaseHTTPRequestHandler):
                     {
                         "base": base.model_dump(),
                         "variant": example(data["id"], True).model_dump(),
-                        "plan": _preflight(base, "opportunities"),
+                        "plan": _preflight(
+                            base,
+                            "opportunities",
+                            detail="summary"
+                            if data["id"] in {"regional480", "robustness25"}
+                            else "full",
+                        ),
                     }
                 )
                 return
@@ -518,29 +527,54 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             scenario = Scenario.model_validate(data["scenario"])
-            if action == "/api/plan":
-                from . import plan
+            detail = data.get("detail", "full")
+            if action in {"/api/plan", "/api/campaign", "/api/run"}:
+                from . import campaign, plan
+                from .study_api import active_job
 
-                report = run_analysis(scenario, data["analysis"])
-                self.reply(
-                    {
-                        "scenario": report["scenario"],
-                        "analysis": data["analysis"],
-                        "plan": plan(report, data["goal"]),
-                    }
-                )
-            elif action == "/api/campaign":
-                from . import campaign
-
-                self.reply(
-                    campaign(
+                with active_job(data) as job:
+                    if action == "/api/campaign":
+                        batch = campaign(
+                            scenario,
+                            data["analysis"],
+                            data["spec"],
+                            data["goal"],
+                            bool(data.get("preview")),
+                            detail=detail,
+                            cancel=job.event.is_set,
+                            progress=job.progress,
+                        )
+                        job.check()
+                        self.reply(batch)
+                        return
+                    report = run_analysis(
                         scenario,
                         data["analysis"],
-                        data["spec"],
-                        data["goal"],
-                        bool(data.get("preview")),
+                        detail=detail,
+                        cancel=job.event.is_set,
+                        progress=job.progress,
                     )
-                )
+                    job.check()
+                    if action == "/api/plan":
+                        schedule = plan(
+                            report, data["goal"], cancel=job.event.is_set, progress=job.progress
+                        )
+                        job.check()
+                        self.reply(
+                            {
+                                "scenario": report["scenario"],
+                                "analysis": data["analysis"],
+                                "plan": schedule,
+                            }
+                        )
+                    elif data.get("capture") is True or "run_name" in data:
+                        job.progress(dict(phase="Saving", completed=0, total=1))
+                        name = None if data.get("capture") else data["run_name"]
+                        self.reply(
+                            {"id": self.library.record(name, report, job=job), "report": report}
+                        )
+                    else:
+                        self.reply(report)
             elif action == "/api/validate":
                 self.reply({"status": "valid"})
             elif action == "/api/constellation":
@@ -559,17 +593,7 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "/api/export":
                 self.reply({"text": scenario_yaml(scenario)})
             elif action == "/api/preflight":
-                self.reply(_preflight(scenario, data["analysis"]))
-            elif action == "/api/run":
-                report = run_analysis(scenario, data["analysis"])
-                if data.get("capture") is True:
-                    self.reply({"id": self.library.record(None, report), "report": report})
-                elif "run_name" in data:
-                    self.reply(
-                        {"id": self.library.record(data["run_name"], report), "report": report}
-                    )
-                else:
-                    self.reply(report)
+                self.reply(_preflight(scenario, data["analysis"], detail=detail))
             elif action == "/api/scene":
                 self.reply(scene_paths(scenario))
             else:

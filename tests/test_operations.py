@@ -277,5 +277,10 @@ def test_duty_cycle_and_invalid_campaign():
     assert campaign(example("campaign"), "opportunities", spec)["failures"] == 3
     spec["count"] = 100
     spec["variables"][0]["choices"] = [5.0]
+    # Each trial fits. The aggregate exceeds the 6 million evaluation budget.
+    fleet = example("revisit", True).model_dump()
+    fleet["analyses"]["opportunities"]["settings"]["search_step_s"] = 3.0
+    trial = Scenario.model_validate(fleet)
+    assert campaign(trial, "opportunities", spec, preview=True)["estimated"] > 6_000_000
     with pytest.raises(ValueError, match="estimated"):
-        campaign(example("revisit", True), "opportunities", spec)
+        campaign(trial, "opportunities", spec)
