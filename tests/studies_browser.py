@@ -297,6 +297,8 @@ def main():
             page.locator("#matches button").first.click()
             page.locator("#preview-study").click()
             expect(page.locator("#m-body")).to_contain_text("Trials delivering five collections")
+            expect(page.locator("#m-body")).to_contain_text("7 of 25 trials")
+            expect(page.locator("#m-body")).not_to_contain_text("Both designs")
             page.screenshot(path="build/scale-campaign.png")
             assert not errors, errors
             print(

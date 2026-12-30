@@ -161,16 +161,33 @@ export function workspace(api,download,open,inspect,editor){
     }
     return table(["Measure",base.name,c.name,"Change","Required","Verdict","Margin"],rows);
  }
+ function conclusion(c){
+    if(result.cases.length>1)return result.conclusion;
+    if(study.sweep && c.trials?.length){
+       const rule=study.requirements.find(m=>m.query.provider==="campaign" && m.query.statistic==="compliance_pct");
+       if(rule && !rule.query.derived?.length && !Object.keys(rule.query.where||{}).length){
+          const values=c.trials.map(t=>t.metrics[rule.field]);
+          if(values.every(v=>typeof v==="number")){
+             const count=values.filter(v=>v>=rule.query.threshold).length;
+             const metric=rule.field==="deliveries_complete"?"complete deliveries":rule.field;
+             return count+" of "+values.length+" trials reached "+fmt(rule.query.threshold)+" "+metric+".";
+          }
+       }
+    }
+    const totals=c.totals[0];
+    if(totals?.collected_mb>0)return fmt(totals.delivered_mb)+" MB delivered from "+fmt(totals.collected_mb)+" MB collected.";
+    return c.status==="UNASSESSED"?"Run complete. No requirements were configured.":result.conclusion;
+ }
  function summary(c){
     const base=result.cases[0],a=base.coverage[0],z=c.coverage.find(v=>v.target===a?.target);
     const difference=c.changes?.find(r=>r.target===z?.target);
     const change=index&&z?'<p><b>'+e(z.target)+'</b> · '+delta(z.passes,a.passes)+' combined passes · '+delta(z.covered_seconds/60,a.covered_seconds/60)+' min access · '+delta(z.longest_gap_seconds/60,a.longest_gap_seconds/60)+' min longest blackout</p>':"";
     const blockers=c.checks.filter(m=>m.mandatory&&m.status!=="PASS");
-    return '<div class="m-verdict">'+e(c.name)+' '+badge(c.status)+' · <strong>'+e(result.conclusion)+'</strong>'+change+(blockers.length?'<p>Blocking limits · '+blockers.map(m=>e(m.name)).join(", ")+'</p>':"")+'</div><h2>'+e(study.objective||study.name)+'</h2><p>'+e(study.change)+'</p>'+(index?compare():checks(c))+
+    return '<div class="m-verdict">'+e(c.name)+' '+badge(c.status)+' · <strong>'+e(conclusion(c))+'</strong>'+change+(blockers.length?'<p>Blocking limits · '+blockers.map(m=>e(m.name)).join(", ")+'</p>':"")+'</div><h2>'+e(study.objective||study.name)+'</h2><p>'+e(study.change)+'</p>'+(index?compare():checks(c))+
       (difference?'<p>'+e(difference.target)+' · '+fmt(difference.gained_seconds/60)+' min gained · '+fmt(difference.lost_seconds/60)+' min lost relative to '+e(base.name)+'</p>':"")+
       (c.modified?.length?'<details><summary>What changed ('+c.modified.length+')</summary><pre>'+e(c.modified.join("\n"))+'</pre></details>':"")+
-      '<div class="m-row">'+b("m-performance","See performance")+b("m-trades","Compare designs")+(result.id?b("m-data","Explore data"):"")+'</div>'+
-      (study.sweep?'<p>Both designs use the same seeded mask draws. These overwrite their nominal masks, so identical trial results are expected.</p>':"")+
+      '<div class="m-row">'+b("m-performance","See performance")+(study.sweep?b("m-trades","Inspect trials"):result.cases.length>1?b("m-trades","Compare designs"):"")+(result.id?b("m-data","Explore data"):"")+'</div>'+
+      (study.sweep?'<p>Seed '+e(study.sweep.seed)+' · '+e(study.sweep.count)+' trials · '+e(c.failures)+' calculation failures</p><details><summary>Varied inputs</summary><ul>'+study.sweep.variables.map(v=>'<li><code>'+e(v.path)+'</code> · '+e(v.choices?.join(", ")??(v.low+" to "+v.high))+'</li>').join("")+'</ul></details>':"")+
       '<details><summary>Inputs and assumptions</summary><p>Access means the union of usable observation windows per target, including boundary gaps. It does not imply acquisition or delivery. Sampled events may miss short passes. Example thresholds are illustrative.</p><pre>'+e(JSON.stringify({inputs:c.inputs,model:study.designs[c.name].model_version,analysis:study.designs[c.name].analyses[study.analysis]},null,2))+'</pre></details>';
  }
  function plot(node,sets,key,unit="",threshold=null){
@@ -299,7 +316,7 @@ export function workspace(api,download,open,inspect,editor){
    else if(tab===1)body.innerHTML='<h2>'+e(c.name)+' · '+badge(c.status)+'</h2>'+checks(c)+'<p>Positive margin indicates headroom. Limits are inclusive. Advisory checks do not determine feasibility. Decisions use unrounded values.</p>';
    else if(tab===2||tab===3)await dashboard(c,tab===3,ticket);
    else if(tab===4){
-     body.innerHTML='<h2>'+e(result.conclusion)+'</h2><p>Mandatory checks must pass. Goals are applied from left to right. Equal values tie.</p>'+table(["Rank","Design","Status",...study.objectives.map(m=>m.name+" · "+m.direction),"Blocking limits",""],result.cases.map((d,i)=>[result.ranking.findIndex(g=>g.includes(d.name))+1||"—",e(d.name),badge(d.status),...d.objectives.map(m=>fmt(m.actual)+" "+e(m.unit)),d.checks.filter(m=>m.mandatory&&m.status!=="PASS").map(m=>e(m.name)).join(", "),b("choose"+i,"Inspect")]))+compare()+
+     body.innerHTML='<h2>'+e(conclusion(c))+'</h2><p>Mandatory checks must pass. Goals are applied from left to right. Equal values tie.</p>'+table(["Rank","Design","Status",...study.objectives.map(m=>m.name+" · "+m.direction),"Blocking limits",""],result.cases.map((d,i)=>[result.ranking.findIndex(g=>g.includes(d.name))+1||"—",e(d.name),badge(d.status),...d.objectives.map(m=>fmt(m.actual)+" "+e(m.unit)),d.checks.filter(m=>m.mandatory&&m.status!=="PASS").map(m=>e(m.name)).join(", "),b("choose"+i,"Inspect")]))+compare()+
       '<h3>Campaign distributions</h3>'+ (Object.keys(c.campaign).length?table(["Metric","Min","P05","Median","P95","Max"],Object.entries(c.campaign).map(([key,r])=>[e(key),...["min","p05","p50","p95","max"].map(k=>fmt(r[k]))]))+"Failed variants · "+c.failures:"No campaign in this study.");
      if(result.id&&c.trials?.length){
         body.insertAdjacentHTML("beforeend",'<h3>Replay a saved variant</h3><div class="m-row"><select aria-label="Campaign variant" id="m-trial">'+c.trials.map(t=>'<option value="'+t.index+'">Variant '+t.index+' · '+e(t.error||("Delivered "+fmt(t.metrics.delivered_mb)+" MB · "+fmt(t.metrics.coverage_s)+" s coverage"))+'</option>').join("")+'</select>'+b("m-replay","Rerun in Full")+'</div>');
@@ -315,7 +332,7 @@ export function workspace(api,download,open,inspect,editor){
        return configure();
     }});
    if(ticket!==generation)return;
-   body.insertAdjacentHTML("afterbegin",'<div class="m-caption">'+e(study.name)+' · '+(c.detail==="summary"?"Summary · Rerun in Full for sample and state tables · ":"")+(study.example_id?"Illustrative thresholds · ":"")+(result.id?"Snapshot":"Bundled preview · Run study for full data")+' · '+e(result.created)+'</div>'+c.warnings.map(w=>'<p class="m-alert">'+e(w)+'</p>').join(""));
+   body.insertAdjacentHTML("afterbegin",'<div class="m-caption">'+e(study.name)+' · '+(c.detail==="summary"?"Summary · Rerun in Full for sample and state tables · ":"")+(study.example_id?"Illustrative thresholds · ":"")+(result.id?"Snapshot":"Bundled preview · Run study to save and explore results")+' · '+e(result.created)+'</div>'+c.warnings.map(w=>'<p class="m-alert">'+e(w)+'</p>').join(""));
    c.checks.forEach((_,i)=>bind("m-evidence"+i,()=>evidence(study.requirements[i].query)));
    bind("m-performance",()=>render(2));bind("m-trades",()=>render(4));bind("m-data",()=>render(5));
  }
