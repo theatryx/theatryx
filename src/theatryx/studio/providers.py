@@ -257,12 +257,57 @@ def datasets(c: Case, requested: str = "") -> dict[str, list[Row]]:
         {"variant": z["index"], **z["draws"], **z.get("metrics", {}), "error": z.get("error")}
         for z in c.batch.get("runs", [])
     ]
+    ds.update({k: v.rows for k, v in c.model_results.items()})
     ds["requirements"] = c.checks
     ds["objectives"] = c.objectives
     return ds
 
 
-def describe(name: str, rows: list[Row]) -> DataProvider:
+def describe(name: str, rows: list[Row], case: Case | None = None) -> DataProvider:
+    if case and name in case.model_results:
+        result = case.model_results[name]
+        decl = result.declaration
+        pin = result.selection.identity
+        props = decl["output"]["properties"]
+        fields = {k: spec.get("unit", "") for k, spec in props.items()}
+        output_types = {
+            k: {"integer": "number", "string": "text"}.get(t, t)
+            for k, spec in props.items()
+            for t in [next(v["type"] for v in spec.get("anyOf", [spec]) if v["type"] != "null")]
+        }
+        for key in (
+            "request",
+            "receiver",
+            "platform",
+            "reason",
+            "acquisition_start",
+            "acquisition_end",
+            "completion_utc",
+            "deadline",
+            "collected_mb",
+            "delivered_mb",
+            "complete",
+            "version",
+        ):
+            fields[key] = (
+                "UTC"
+                if key in ("acquisition_start", "acquisition_end", "completion_utc", "deadline")
+                else unit(key)
+            )
+            output_types[key] = (
+                "boolean" if key == "complete" else "number" if key.endswith("_mb") else "text"
+            )
+        return DataProvider(
+            id=name,
+            name=decl["description"],
+            fields=fields,
+            types=output_types,
+            frame="Object IDs",
+            time_basis="UTC",
+            source=f"{pin.distribution} {pin.distribution_version} / {pin.id} {pin.version}",
+            limitation=" ".join(decl["limitations"]),
+            rows=len(rows),
+        )
     types: dict[str, str] = {}
     for row in rows:
         for k, v in row.items():
@@ -297,7 +342,7 @@ def describe(name: str, rows: list[Row]) -> DataProvider:
 
 
 def list_providers(case: Case) -> list[DataProvider]:
-    return [describe(k, v) for k, v in datasets(case).items()]
+    return [describe(k, v, case) for k, v in datasets(case).items()]
 
 
 def number(v: Any) -> bool:
@@ -443,7 +488,7 @@ def query_data(case: Case, q: DataQuery) -> Row:
     if q.provider not in data:
         raise ValueError("Unknown provider")
     source = data[q.provider]
-    desc = describe(q.provider, source)
+    desc = describe(q.provider, source, case)
     units = desc.fields.copy()
     for bound in (q.start, q.end):
         if bound is not None:
@@ -547,6 +592,11 @@ def query_data(case: Case, q: DataQuery) -> Row:
     if any(not n.strip() for n in names) or len(set(names)) != len(names):
         raise ValueError("Duplicate output column")
     return {
+        **(
+            {"model": case.model_results[q.provider].model_dump(exclude={"rows", "inputs"})}
+            if q.provider in case.model_results
+            else {}
+        ),
         "provider": desc.model_dump(),
         "query": q.model_dump(),
         "units": {n: output.get(k, "") for n, k in zip(names, cols, strict=True)},

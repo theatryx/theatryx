@@ -1,6 +1,7 @@
 import {$,esc as e} from "./forms.js";
 import {explore,button as b,options,table,fmt,sendFile,formats} from "./explore.js";
 
+import {setupModels, modelEvidence, modelComparison} from "./extensions.js";
 import {tracked} from "./progress.js";
 const tabs=["Summary","Requirements","Performance","Resources","Trade studies","Data Explorer"];
 const badge=x=>'<strong class="m-badge '+e(x)+'">'+e(x)+'</strong>';
@@ -13,7 +14,7 @@ const colors=["#007565","#a84c06","#285ea4","#743ba2","#aa3358"];
 
 export function workspace(api,download,open,inspect,editor){
  const modal=$("mission"),body=$("m-body");
- let detail="full";
+ let detail="full", readModels=()=>{}, previous=null;
  const recommended=id=>["regional480","robustness25"].includes(id)?"summary":"full";
  let result,study,index=0,tab=0,panels=[],wide=[],overlay=true,query,library=[],generation=0,job;
  const request=(op,args={})=>api("mission/"+op,args);
@@ -36,10 +37,11 @@ export function workspace(api,download,open,inspect,editor){
     body.innerHTML='<h2>Study snapshots</h2><p>Open a completed run with its original definitions, inputs and evidence.</p>'+items.map((x,i)=>'<button id="m-open-'+i+'" class="chooser">'+e(x.name)+'<small>'+e(x.created)+'</small></button>').join("")+(items.length?"":"Run a study to create the first snapshot.");
     items.forEach((x,i)=>bind("m-open-"+i,async()=>load(await request("open",{id:x.id}))));
  }
- async function load(data){
+ async function load(data,prior=null){
+    previous=prior;
     detail=data.cases[0].detail||"full";
     result=data;study=structuredClone(data.study);panels=[...study.dashboard.panels];wide=[];overlay=true;
-    index=Math.min(1,result.cases.length-1);query={provider:"coverage"};
+    index=study.models?.length?0:Math.min(1,result.cases.length-1);query={provider:"coverage"};
     library=(await request("templates")).items;
     await render(0);
  }
@@ -51,7 +53,7 @@ export function workspace(api,download,open,inspect,editor){
    const host=document.createElement("div");body.append(host);
    try{
      const data=await tracked(api,"mission/run",{study,detail},host);
-     if(modal.open&&host.isConnected)await load(data);
+     if(modal.open&&host.isConnected)await load(data,result);
    }catch(err){if(modal.open){await configure();message(err.message)}}
    finally{job=null}
  }
@@ -65,7 +67,10 @@ export function workspace(api,download,open,inspect,editor){
      if(mode==="run")await run();else await configure();
    }catch(err){message(err.message)}
  }
- async function current(doc,analysis,exampleId){
+ async function current(doc,analysis,exampleId,origin){
+   if(origin && origin.study.analysis===analysis){
+     result=null;study=structuredClone(origin.study);study.designs[origin.name]=doc;return configure();
+   }
    if(!analysis)throw Error("Select an analysis first.");
    const active=exampleId?await request("definition",{id:exampleId}):null;
    result=null;detail=$("detail").value;
@@ -73,6 +78,7 @@ export function workspace(api,download,open,inspect,editor){
    await configure();
  }
  function sync(){
+    readModels();
     for(const input of body.querySelectorAll('input[type="number"]')){
        if(input.id.endsWith("upper")&&$(input.id.slice(0,-5)+"op").value!=="between")continue;
        if(!input.value||!Number.isFinite(+input.value))throw Error("Enter a numeric value for "+input.parentElement.textContent);
@@ -90,6 +96,7 @@ export function workspace(api,download,open,inspect,editor){
  async function configure(){
    show("Mission · Study setup",(result?b("m-back","Original results"):"")+b("m-save","Save definition")+b("m-run","Run study",true));
    bind("m-back",()=>load(result));
+   const catalog=(await request("models")).items;
    const {runs,scenarios}=await request("sources"),sources=[...runs.map(r=>({...r,kind:"run"})),...scenarios.map(r=>({...r,kind:"scenario"}))];
    function rules(key){
      return study[key].map((m,i)=>{
@@ -103,9 +110,10 @@ export function workspace(api,download,open,inspect,editor){
    '<h3>Designs · '+e(study.analysis)+'</h3><p>'+e(study.change)+'</p>'+Object.entries(study.designs).map(([name,d],i)=>'<div class="m-row"><strong>'+e(name)+'</strong> '+e(d.name)+' · model '+e(d.model_version)+' · '+e(d.interval.start)+' — '+e(d.interval.end)+b("m-edit"+i,"Open editable copy")+b("m-remove"+i,"Remove")+'</div>').join("")+
    '<div class="m-row"><label>Add design<select id="m-source"><option value="">Current editor</option>'+sources.map((s,i)=>'<option value="'+i+'">'+e(s.kind+" · "+s.name)+'</option>').join("")+'</select></label>'+field("m-label","Design name","Design "+(Object.keys(study.designs).length+1))+b("m-source-add","Add copy")+'</div>'+
    (study.sweep?'<h3>Campaign · '+e(study.sweep.variables[0].path)+'</h3><div class="m-row">'+field("m-seed","Seed",study.sweep.seed,"number")+field("m-count","Trials",study.sweep.count,"number")+field("m-low","Low",study.sweep.variables[0].low,"number")+field("m-high","High",study.sweep.variables[0].high,"number")+'</div>':"")+
-   '<h3>Requirements</h3><p>Example thresholds are illustrative. Uncheck Mandatory to track a limit as advisory. For new measures, run a study and choose a field in Data Explorer.</p>'+rules("requirements")+
+   '<div id="m-models"></div><h3>Requirements</h3><p>Example thresholds are illustrative. Uncheck Mandatory to track a limit as advisory. For new measures, run a study and choose a field in Data Explorer.</p>'+rules("requirements")+
    '<h3>Ranking goals · first goal wins, later goals break ties</h3>'+rules("objectives")+
    '<div class="m-row"><label>Load saved definition<input type="file" id="m-file" accept=".json"></label></div>';
+   readModels=setupModels(study,catalog,bind,sync,configure);
    const estimate=async()=>{
      const target=$("m-work");
      detail=$("m-detail").value;
@@ -126,7 +134,7 @@ export function workspace(api,download,open,inspect,editor){
       bind(key+i+"up",()=>{sync();if(i)study[key].splice(i-1,0,...study[key].splice(i,1));return configure()});
    });
    Object.keys(study.designs).forEach((name,i)=>{
-      bind("m-edit"+i,()=>{modal.close();open(structuredClone(study.designs[name]),study.analysis,study.example_id)});
+      bind("m-edit"+i,()=>{sync();modal.close();open(structuredClone(study.designs[name]),study.analysis,study.example_id,study.models?.length?{study:structuredClone(study),name}:null)});
       bind("m-remove"+i,()=>{sync();delete study.designs[name];return configure()});
    });
    bind("m-source-add",async()=>{
@@ -183,7 +191,7 @@ export function workspace(api,download,open,inspect,editor){
     const difference=c.changes?.find(r=>r.target===z?.target);
     const change=index&&z?'<p><b>'+e(z.target)+'</b> · '+delta(z.passes,a.passes)+' combined passes · '+delta(z.covered_seconds/60,a.covered_seconds/60)+' min access · '+delta(z.longest_gap_seconds/60,a.longest_gap_seconds/60)+' min longest blackout</p>':"";
     const blockers=c.checks.filter(m=>m.mandatory&&m.status!=="PASS");
-    return '<div class="m-verdict">'+e(c.name)+' '+badge(c.status)+' · <strong>'+e(conclusion(c))+'</strong>'+change+(blockers.length?'<p>Blocking limits · '+blockers.map(m=>e(m.name)).join(", ")+'</p>':"")+'</div><h2>'+e(study.objective||study.name)+'</h2><p>'+e(study.change)+'</p>'+(index?compare():checks(c))+
+    return '<div class="m-verdict">'+e(c.name)+' '+badge(c.status)+' · <strong>'+e(conclusion(c))+'</strong>'+change+(blockers.length?'<p>Blocking limits · '+blockers.map(m=>e(m.name)).join(", ")+'</p>':"")+'</div><h2>'+e(study.objective||study.name)+'</h2><p>'+e(study.change)+'</p>'+(index?compare():checks(c))+modelEvidence(c)+modelComparison(c,previous?.cases.find(x=>x.name===c.name))+
       (difference?'<p>'+e(difference.target)+' · '+fmt(difference.gained_seconds/60)+' min gained · '+fmt(difference.lost_seconds/60)+' min lost relative to '+e(base.name)+'</p>':"")+
       (c.modified?.length?'<details><summary>What changed ('+c.modified.length+')</summary><pre>'+e(c.modified.join("\n"))+'</pre></details>':"")+
       '<div class="m-row">'+b("m-performance","See performance")+(study.sweep?b("m-trades","Inspect trials"):result.cases.length>1?b("m-trades","Compare designs"):"")+(result.id?b("m-data","Explore data"):"")+'</div>'+
@@ -249,7 +257,7 @@ export function workspace(api,download,open,inspect,editor){
  }
  async function dashboard(c,resources,ticket){
    const names=resources?["planning","tasks","resources:battery_wh","resources:storage_mb","resources:load_w","resources:generation_w","rejections","delivery"]:panels;
-   const available=c.providers.flatMap(p=>["samples","state","relative","resources","campaign"].includes(p.id)?Object.keys(p.types).filter(k=>p.types[k]==="number").map(k=>p.id+":"+k):[p.id]);
+   const available=c.providers.flatMap(p=>p.id.startsWith("model.")||["samples","state","relative","resources","campaign"].includes(p.id)?Object.keys(p.types).filter(k=>p.types[k]==="number").map(k=>p.id+":"+k):[p.id]);
    const templates=library.filter(x=>x.dashboard);
    body.innerHTML=(!resources&&result.id?'<div class="m-row">'+list("m-new-panel",available)+b("m-plus","Add plot")+b("m-reset","Reset")+field("m-template","Template name",study.name)+b("m-save-template","Save dashboard")+(templates.length?list("m-template-list",templates.map(x=>x.name))+b("m-load","Load"):"")+'</div>':"")+
     (index?'<label class="m-inline"><input type="checkbox" id="m-overlay" '+(overlay?'checked':'')+'> Overlay baseline</label>':"")+

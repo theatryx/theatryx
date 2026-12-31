@@ -28,6 +28,14 @@ def _parser() -> argparse.ArgumentParser:
         "--no-browser", action="store_true", help="Print the URL without opening it"
     )
     study = commands.add_parser("study", help="Run a study file or built-in example")
+    for cmd in (studio, study):
+        cmd.add_argument(
+            "--enable-model",
+            action="append",
+            default=[],
+            metavar="DISTRIBUTION",
+            help="Run a trusted installed post-delivery model with your account permissions. Repeat for multiple models.",
+        )
     src = study.add_mutually_exclusive_group(required=True)
     src.add_argument("--example")
     src.add_argument("--file", type=Path)
@@ -153,6 +161,14 @@ def main(argv: list[str] | None = None) -> int:
     registry = builtin_registry()
     result: object
     try:
+        if args.command in ("study", "studio"):
+            from .studio.extensions import load_models
+
+            if args.command == "studio" and args.create_launcher and args.enable_model:
+                raise ValueError(
+                    "Use --enable-model at launch. Generated launchers never activate packages."
+                )
+            models = load_models(args.enable_model)
         if args.command == "studio":
             from .studio.server import serve
 
@@ -161,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
 
                 print(write_launcher(args.create_launcher))
                 return 0
-            serve(args.library, args.port, open_browser=not args.no_browser)
+            serve(args.library, args.port, open_browser=not args.no_browser, models=models)
             return 0
         elif args.command == "study":
             from .studio import Study, example_study, run_study
@@ -179,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.example
                     else Study.model_validate_json(args.file.read_bytes())
                 )
-            snapshot = run_study(st, detail=args.detail)
+            snapshot = run_study(st, detail=args.detail, models=models)
             with args.out.open("xb") as stream:
                 stream.write(snapshot.model_dump_json().encode())
             result = {

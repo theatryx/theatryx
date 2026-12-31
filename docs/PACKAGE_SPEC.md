@@ -1,5 +1,7 @@
 # Engineering package interface 1
 
+For opt-in Studio model registration, see [post-delivery interface 1](EXTENSIONS.md).
+
 An engineering package is a Python callable paired with a `Capability` declaration. The declaration contains a unique identifier, exact model version, description, input and parameter classes, one output class, assumptions, limitations and verification references. Optional fields identify other installed runtime distributions and the package's SPDX license expression. An empty verification list means no evidence has been supplied. Both built-in packages declare `Apache-2.0`.
 
 Subclass `Contract` for strict Pydantic models. Every named field on the input wrapper is a port with a concrete contract class. Use required fields, unit-qualified names, frame/time literals and value constraints to express physical meaning. Use JSON-representable data and stable serializations. Share the actual port class with consumers. Parameters can use `NoParameters`. Keep execution deterministic, side-effect free and independent of the current directory. Declare the distribution name for an independently installed plugin in `dependencies` so its installed version appears in provenance.

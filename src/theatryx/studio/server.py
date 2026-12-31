@@ -29,6 +29,7 @@ from . import (
     scene_paths,
     studio_registry,
 )
+from .extensions import ModelRegistry
 from .models import Interval
 from .reports import artifact, compare_runs
 from .stk import ImportPreview, apply_stk, preview_stk
@@ -48,7 +49,8 @@ class Workspace(BaseModel):
 
 
 class Library:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, models: ModelRegistry | None = None):
+        self.models = models or ModelRegistry()
         root.mkdir(parents=True, exist_ok=True)
         self.db = root / "scenarios.sqlite3"
         with closing(sqlite3.connect(self.db)) as db, db:
@@ -320,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
                 "progress.js",
                 "startup.js",
                 "mission.js",
+                "extensions.js",
                 "mission.css",
                 "explore.js",
                 "studies.js",
@@ -613,15 +616,19 @@ class StudioServer(ThreadingHTTPServer):
     request_queue_size = 64
 
 
-def create_server(root: Path, port: int = 0) -> ThreadingHTTPServer:
+def create_server(
+    root: Path, port: int = 0, *, models: ModelRegistry | None = None
+) -> ThreadingHTTPServer:
     studio_registry()
     if not 0 <= port <= 65535:
         raise MissionError("invalid_port", "Port must be between 0 and 65535")
-    return StudioServer(("127.0.0.1", port), partial(Handler, library=Library(root)))
+    return StudioServer(("127.0.0.1", port), partial(Handler, library=Library(root, models)))
 
 
-def serve(root: Path | None, port: int, *, open_browser: bool) -> None:
-    with create_server(root or Path.home() / ".theatryx" / "studio", port) as server:
+def serve(
+    root: Path | None, port: int, *, open_browser: bool, models: ModelRegistry | None = None
+) -> None:
+    with create_server(root or Path.home() / ".theatryx" / "studio", port, models=models) as server:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
         print(f"Theatryx Studio  {url}\nPress Ctrl+C to stop.", flush=True)
         if open_browser:

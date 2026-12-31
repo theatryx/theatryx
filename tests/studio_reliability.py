@@ -26,7 +26,11 @@ def exercise(browser, python, minutes, fault):
         page.set_default_timeout(15000)
         errors, failed, writes, dropped = [], [], [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.on("requestfailed", lambda r: failed.append((r.url, r.failure)))
+        stopping = False
+        page.on(
+            "requestfailed",
+            lambda r: failed.append((r.url, r.failure, "shutdown" if stopping else "use")),
+        )
         page.on("request", lambda r: writes.append(r.url) if r.url.endswith("/api/save") else None)
         url = ""
         try:
@@ -65,7 +69,11 @@ def exercise(browser, python, minutes, fault):
                 key = saved.value.json()["id"]
                 expect(page.locator("#save-state")).to_have_text("Saved")
                 page.locator("#home").click()
-                page.locator(f'[data-doc="{key}"]').click()
+                with page.expect_response("**/api/scene") as scene:
+                    page.locator(f'[data-doc="{key}"]').click()
+                assert scene.value.ok
+                expect(page.locator("#map-status")).to_have_text("")
+                expect(page.locator("#map2")).to_have_attribute("data-tiles", "8")
                 expect(page.locator("#run")).to_be_enabled()
                 expect(page.locator("#save-state")).to_have_text("Saved")
                 cycles += 1
@@ -80,6 +88,8 @@ def exercise(browser, python, minutes, fault):
         finally:
             try:
                 if url:
+                    page.wait_for_load_state("networkidle")
+                    stopping = True
                     response = page.request.post(
                         url + "api/stop",
                         headers={"Origin": url.rstrip("/"), "X-Theatryx": "studio"},
@@ -108,7 +118,17 @@ def exercise(browser, python, minutes, fault):
                 )
                 if "Traceback" in messages:
                     print(messages[-1200:])
-        assert not errors and "Traceback" not in messages
+                assert (
+                    not errors
+                    and "Traceback" not in messages
+                    and "ConnectionResetError" not in messages
+                )
+                assert [
+                    u
+                    for u, reason, phase in failed
+                    if reason == "net::ERR_CONNECTION_RESET" and phase == "use"
+                ] == dropped
+                assert len(failed) == len(dropped), failed
 
 
 def main():
@@ -131,4 +151,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        print("Reliability FAILED", flush=True)
+        raise
+    print("Reliability PASSED", flush=True)

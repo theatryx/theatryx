@@ -6,7 +6,7 @@ Use Full for sample margins, position and relative geometry queries. Summary ret
 
 `run_analysis`, `run_study` and `campaign` accept keyword arguments `detail="full"` (default) or `detail="summary"`, `cancel` (a zero-argument predicate) and `progress` (a callback receiving phase, completed and total). Scenario run, plan and campaign and the study CLI accept `--detail`. Interrupt with Ctrl+C. In Studio the regional and robustness recipes open in Summary. Review the estimate in Study setup. Data Explorer displays 100 rows per page and exports the entire selected query.
 
-Core 0.0.3 has a separate **study v1** document. Existing scenario versions 1–3, observation settings and earlier mission documents retain their meanings. Use a new Studio library for evaluation. The case studies use synthetic inputs and illustrative targets. A successful check is conditional on the declared model.
+Built-in studies retain **study v1**. Core 0.0.4 uses **study v2** only for [explicit post-delivery models](EXTENSIONS.md). Existing scenario versions 1–3, observation settings and earlier mission documents retain their meanings. Use a new Studio library for evaluation. The case studies use synthetic inputs and illustrative targets. A successful check is conditional on the declared model.
 
 ## Walk through a decision
 
@@ -23,7 +23,7 @@ Core 0.0.3 has a separate **study v1** document. Existing scenario versions 1–
 
 ## Python and command line
 
-Install the reviewed development wheel with the studio extra. Add reports to enable optional writers. Example commands assume the environment is active. Choose new output paths.
+Install Core with the studio extra. Add reports to enable optional writers. Example commands assume the environment is active. Choose new output paths.
 
 ```sh
 theatryx study --example network --out network.json

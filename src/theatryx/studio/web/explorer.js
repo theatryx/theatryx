@@ -23,6 +23,7 @@ function sensorType(doc, id) {
 export function scenarioTree({ choose, actions, rename, inventory, include, canNavigate }) {
   const tree = $("tree"), search = $("search"), activeOnly = $("tree-active");
   let doc, selected, active, view, opened, lastSelected, pairs;
+  let models=[];
   const folded = new Set();
 
   function reset() {
@@ -285,6 +286,11 @@ export function scenarioTree({ choose, actions, rename, inventory, include, canN
     if (!html) html = term || restricted ?
       '<p>No matches</p><button id="tree-clear">Clear filters</button>' :
       '<p class="muted">No '+(view==="all"?"platforms":view)+' yet. Use the add buttons below.</p>';
+    if(models.length){
+      const requests=Object.entries(doc.engineering?.requests||{}).filter(([,r])=>
+        r.transfer_via && [active,r.sensor,r.target,r.transfer_via,r.receiver,doc.sensors[r.sensor]?.platform].includes(selected));
+      if(requests.length)html+='<p class="muted">After delivery · '+esc(requests.map(([k])=>k).join(", "))+' → '+esc(models.map(m=>m.identity.id).join(", "))+'</p>';
+    }
     tree.innerHTML = html;
     const current = tree.querySelector('[aria-current="true"]');
     if (revealCurrent && current && !term) {
@@ -309,7 +315,8 @@ export function scenarioTree({ choose, actions, rename, inventory, include, canN
       pairs=next;
       if (view==="analyses") draw();
     },
-    update(next,selection,analysis,validPairs) {
+    update(next,selection,analysis,validPairs,enabled=[]) {
+    models=enabled;
     pairs=validPairs;
     if (doc!==next) {
       const fleets=constellationGroups(next);

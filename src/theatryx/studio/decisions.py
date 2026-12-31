@@ -6,10 +6,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from ..contracts import Capability, Contract, NoParameters
 from .execution import STUDY_LIMIT, Detail, Progress, execution, silent
+from .extensions import ModelRegistry, ModelResult, Selection, calculate, delivery_inputs
 from .models import Scenario
 from .providers import DataQuery, Row, number, query_data
 from .studies import example, examples
@@ -60,7 +61,16 @@ class DashboardTemplate(Contract):
 
 
 class Study(Contract):
-    version: Literal["1"] = "1"
+    version: Literal["1", "2"] = "1"
+    models: list[Selection] = Field(default_factory=list, max_length=8)
+
+    @model_serializer(mode="wrap")
+    def definition(self, handler: SerializerFunctionWrapHandler) -> Row:
+        data: Row = handler(self)
+        if self.version == "1":
+            data.pop("models", None)
+        return data
+
     name: str = Field(min_length=1, max_length=150)
     objective: str = ""
     analysis: str = "opportunities"
@@ -77,6 +87,27 @@ class Study(Contract):
 
     @model_validator(mode="after")
     def comparable(self) -> Self:
+        if bool(self.models) != (self.version == "2"):
+            raise ValueError("Extension selections require study version 2")
+        if self.models and self.sweep is not None:
+            raise ValueError("External calculations are not supported within campaigns")
+        providers = {"model." + m.identity.id for m in self.models}
+        if len(providers) != len(self.models):
+            raise ValueError("Duplicate model selection")
+        for measure in [*self.requirements, *self.objectives]:
+            if (
+                measure.query.provider.startswith("model.")
+                and measure.query.provider not in providers
+            ):
+                raise ValueError("Remove dependent checks before removing a model")
+        if self.models:
+            for design in self.designs.values():
+                if not design.engineering or not any(
+                    r.transfer_via for r in design.engineering.requests.values()
+                ):
+                    raise ValueError(
+                        "Each design needs a delivery request for post-delivery models"
+                    )
         if any(not k.strip() or self.analysis not in s.analyses for k, s in self.designs.items()):
             raise ValueError("Name each design and select a common analysis ID")
         spans = [s.analyses[self.analysis].interval or s.interval for s in self.designs.values()]
@@ -89,6 +120,15 @@ class Study(Contract):
 
 
 class Case(Contract):
+    model_results: dict[str, ModelResult] = Field(default_factory=dict)
+
+    @model_serializer(mode="wrap")
+    def snapshot(self, handler: SerializerFunctionWrapHandler) -> Row:
+        data: Row = handler(self)
+        if not self.model_results:
+            data.pop("model_results", None)
+        return data
+
     name: str
     report: Row
     schedule: Row = Field(default_factory=dict)
@@ -102,7 +142,7 @@ class Case(Contract):
 
 
 class StudyResult(Contract):
-    version: Literal["1"] = "1"
+    version: Literal["1", "2"] = "1"
     study: Study
     created: str
     cases: list[Case]
@@ -111,6 +151,13 @@ class StudyResult(Contract):
 
     @model_validator(mode="after")
     def validate_cases(self) -> Self:
+        if self.version != self.study.version:
+            raise ValueError("Snapshot version mismatch")
+        for case in self.cases:
+            if {key: v.selection for key, v in case.model_results.items()} != {
+                "model." + v.identity.id: v for v in self.study.models
+            }:
+                raise ValueError("Snapshot model identity mismatch")
         if [c.name for c in self.cases] != list(self.study.designs):
             raise ValueError("Snapshot design order mismatch")
         for c in self.cases:
@@ -119,6 +166,10 @@ class StudyResult(Contract):
                 or c.report.get("scenario") != self.study.designs[c.name].model_dump()
             ):
                 raise ValueError("Snapshot inputs disagree")
+            if c.model_results:
+                expected = delivery_inputs(self.study.designs[c.name], c.schedule)
+                if any(m.inputs != expected for m in c.model_results.values()):
+                    raise ValueError("Model inputs disagree with delivery schedule")
         return self
 
 
@@ -155,7 +206,7 @@ def measure(c: Case, m: Requirement | Objective) -> Row:
             from .providers import datasets
 
             source = datasets(c)[q.provider]
-            for field in ("target", "platform", "sensor"):
+            for field in ("target", "platform", "sensor", "request"):
                 selected = q.where.get(field, [])
                 if selected and set(selected) - {
                     str(row.get(field)) for row in source if row.get(field) is not None
@@ -183,6 +234,16 @@ def measure(c: Case, m: Requirement | Objective) -> Row:
         reason = "No campaign was evaluated."
     if q.provider == "campaign" and c.batch.get("failures"):
         reason = "Campaign has failed variants."
+    if q.provider in c.model_results:
+        selected_rows = [
+            row
+            for row in c.model_results[q.provider].rows
+            if all(not ids or str(row.get(k)) in ids for k, ids in q.where.items())
+        ]
+        if not selected_rows or any(
+            not row["complete"] or not row["completion_utc"] for row in selected_rows
+        ):
+            reason = "Incomplete delivery or missing completion evidence."
     if reason:
         actual = None
     row = (
@@ -279,12 +340,15 @@ def run_study(
     *,
     detail: Detail = "full",
     progress: Progress = silent,
+    models: ModelRegistry | None = None,
 ) -> StudyResult:
     from . import campaign, plan, run_analysis
     from .reports import compare_runs
     from .state_data import sample_states
 
     study = Study.model_validate(study.model_dump())
+    models = models or ModelRegistry()
+    models.check(study.models)
     estimate_study(study, detail)
     cases: list[Case] = []
     ranks: dict[tuple[float, ...], list[str]] = {}
@@ -316,6 +380,7 @@ def run_study(
         with execution(cancel, progress, 0):
             states, relative = sample_states(s, r) if detail == "full" else ([], [])
         raw = Case(
+            model_results=calculate(models, study.models, s, schedule, cancel, progress),
             name=name,
             report=r,
             schedule=schedule,
@@ -348,6 +413,7 @@ def run_study(
         else "No rankable design. Check mandatory limits and missing evidence."
     )
     return StudyResult(
+        version=study.version,
         study=study,
         cases=cases,
         ranking=ranking,

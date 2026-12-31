@@ -284,7 +284,7 @@ def observe(inputs: Inputs, params: Settings, *, summary: bool = False) -> Outpu
         _, _, p, d, _ = state(t)
         return np.column_stack([dot(p.up, d), dot(p.first, d), dot(p.second, d)])
 
-    def evaluate(t: Vector) -> tuple[dict[str, Vector], dict[str, Vector], Vector]:
+    def evaluate(t: Vector) -> tuple[dict[str, Vector], dict[str, Vector], NDArray[np.bool_]]:
         src, dst, p, d, dist = state(t)
         metrics: dict[str, Vector] = {"range_km": dist / 1000}
         axes = np.array([A_M, A_M, A_M * math.sqrt(1 - E2)])

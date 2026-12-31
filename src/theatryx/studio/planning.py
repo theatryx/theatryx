@@ -230,9 +230,10 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
             return np.array([np.cos(x), np.sin(x) * np.cos(y), np.sin(x) * np.sin(y)], dtype=float)
         dest = Motion(Endpoint.model_validate(args["target"]), span).pose(at)
         ray = dest.pos - local.pos
-        return np.array([dot(ray, v)[0] for v in local[1:]], dtype=float) / float(
+        direction: Vector = np.array([dot(ray, v)[0] for v in local[1:]], dtype=float) / float(
             np.linalg.norm(ray)
         )
+        return direction
 
     def pause(first: Slot, second: Slot) -> float:
         p = profiles[first.platform]

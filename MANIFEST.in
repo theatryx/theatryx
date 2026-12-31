@@ -1,5 +1,6 @@
 include AGENTS.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md SUPPORT.md THIRD_PARTY.md docs/coastal-globe.png
 recursive-include docs *.md
+include examples/processing/pyproject.toml examples/processing/README.md examples/processing/test_processing.py examples/processing/src/example_processing.py
 recursive-include tests *.py
 recursive-include tests/fixtures *.json
 include verification/scale_suite.py verification/studio_benchmark.py verification/studio_reference.py verification/stk_pair.py tools/bundle_cesium.py tools/mission_previews.py

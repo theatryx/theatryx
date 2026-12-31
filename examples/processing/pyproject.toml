@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "theatryx-example-processing"
+version = "0.1.0"
+description = "Synthetic ground processing example for Theatryx Studio"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["theatryx[studio]>=0.0.4,<0.1"]
+
+[project.entry-points."theatryx.post_delivery.v1"]
+processing = "example_processing:model"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["example_processing"]

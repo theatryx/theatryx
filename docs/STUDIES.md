@@ -1,6 +1,6 @@
 # Studio engineering studies
 
-Core 0.0.3 contains 22 offline synthetic studies. Existing Studio studies retain their selected calculation. Use a new library for development work. A study using engineering settings needs scenario format 3, observation model 3 and a compatible installation. Keep a copy of the original before saving an upgrade.
+Core includes 22 offline synthetic studies. Try [ground processing](EXTENSIONS.md) as a separate optional extension of Downlink station selection. Existing Studio studies retain their selected calculation. Use a new library for development work. A study using engineering settings needs scenario format 3, observation model 3 and a compatible installation. Keep a copy of the original before saving an upgrade.
 
 ## One-day studies
 

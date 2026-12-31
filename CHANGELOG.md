@@ -1,5 +1,11 @@
 # Changes
 
+## 0.0.4
+
+- Enable a trusted installed post-delivery model per session and configure it in Studio. A standalone ground-processing example ships in source.
+- Compare delivery and product readiness, query model data, and retain readable evidence after removing a package. Extension-enabled definitions and snapshots use version 2.
+- Wait for pending scene requests on shutdown. Verify reopened scenes and distinguish injected failures from unexpected connection errors.
+
 ## 0.0.3
 
 - Share trajectories and Earth orientation calculations within each run. Evaluate event grids in bounded blocks while preserving boundary refinement.

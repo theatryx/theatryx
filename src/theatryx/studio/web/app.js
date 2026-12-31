@@ -158,7 +158,7 @@ function stop() {
   $("play").setAttribute("aria-label", "Play scenario");
 }
 function openDoc(d, id = null, rev = null, initial = null) {
-  missionExample=null;
+  missionExample=null;missionOrigin=null;
   $("detail").value="full";
   $("guide").hidden = true;
   $("notice").hidden = true;
@@ -532,7 +532,7 @@ const navigatorPane = scenarioTree({
 });
 
 function explorer() {
-  navigatorPane.update(doc,selected,active,checked?.pairs);
+  navigatorPane.update(doc,selected,active,checked?.pairs,missionOrigin?.study.analysis===active?missionOrigin.study.models:[]);
 }
 
 function renameObject(id) {
@@ -763,7 +763,10 @@ function drawTime() {
   mapUpdate(doc, paths, selected, time, pairTarget);
   panel.clock(t0 + (t1 - t0) * time);
 }
+const pendingScenes=new Set();
+let stopping=false;
 function refreshScene() {
+  if(stopping)return;
   const key = JSON.stringify([
     doc.interval,
     doc.earth_orientation,doc.engineering?.platforms,
@@ -779,7 +782,7 @@ function refreshScene() {
     return;
   }
   $("map-status").textContent = "Calculating paths…";
-  api("scene", { scenario: doc })
+  const scene=api("scene", { scenario: doc })
     .then((result) => {
       if (gen !== sceneGeneration) return;
       paths = result;
@@ -789,6 +792,8 @@ function refreshScene() {
     .catch((e) => {
       if (gen === sceneGeneration) $("map-status").textContent = e.message;
     });
+  pendingScenes.add(scene);
+  scene.finally(()=>pendingScenes.delete(scene));
 }
 function relevant(d, id) {
   const a = d.analyses[id];
@@ -972,9 +977,9 @@ $("new").onclick = () => {
     true,
   );
 };
-let missionExample=null;
+let missionExample=null,missionOrigin=null;
 const missionUI=missionWorkspace(api,download,
-  (d,analysis,key)=>guard(()=>{openDoc(d,null,null,analysis);missionExample=key}),
+  (d,analysis,key,origin)=>guard(()=>{openDoc(d,null,null,analysis);missionExample=key;missionOrigin=origin;explorer()}),
   (r,utc,sensor,target)=>guard(()=>{
     openDoc(r.scenario,null,null,r.analysis_id);
     report=r;runInputs=relevant(r.scenario,r.analysis_id);
@@ -985,7 +990,7 @@ $("mission-history").onclick=safe(missionUI.history);
 $("mission-view").onclick=safe(missionUI.results);
 $("mission-open").onclick=safe(()=>{
  if(pending)return notify("Apply or revert edits before creating a study.");
- return missionUI.current(structuredClone(doc),active,missionExample);
+ return missionUI.current(structuredClone(doc),active,missionExample,missionOrigin);
 });
 $("browse").onclick = safe(() => browse(api, study => {
   openDoc(structuredClone(study.base),null,null,study.analysis);
@@ -1122,7 +1127,11 @@ $("file-menu").onclick = () =>
           "<p>Save your scenario before stopping. Your saved library and recovered drafts stay on this computer.</p>",
           "Stop server",
           async () => {
-            await api("stop", {});
+            stopping=true;
+            try{
+              await Promise.allSettled([...pendingScenes]);
+              await api("stop", {});
+            }catch(err){stopping=false;throw err}
             // Let the dialog finish submitting and pending renders finish safely.
             stop();
             clearTimeout(noticeTimer);

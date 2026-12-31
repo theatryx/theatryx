@@ -1,6 +1,6 @@
 # Theatryx Studio
 
-### Scenario Explorer in the current development build
+### Scenario Explorer
 
 The resizable desktop Explorer stays beside the map and results. Use **All** for platforms and their attached sensors, **Sensors** for a list with parent platform names, and **Analyses** for configured inputs and compatible pairs. **Active only** shows membership in the active analysis, including sensor hosts. A configured input may have no compatible partner. In Analyses, select a pair to inspect the sensor and its target at the current playback time. Pair compatibility alone does not establish visibility.
 
@@ -43,7 +43,7 @@ theatryx scenario compare BASELINE_ID CANDIDATE_ID
 theatryx scenario export-run RUN_ID --format zip --output study.zip
 ```
 
-Studio is a local browser editor for civilian observation studies. Follow the [0.0.3 installation instructions](../README.md#install-studio) or install the development checkout with `python -m pip install ".[studio]"`, activate that environment, and run `theatryx studio`. It opens the default browser and prints its loopback URL. Use `--no-browser` to open the URL yourself. The terminal running the server accepts Ctrl+C to stop it.
+Studio is a local browser editor for civilian observation studies. Follow the [installation instructions](../README.md#install-studio) or install the development checkout with `python -m pip install ".[studio]"`, activate that environment, and run `theatryx studio`. It opens the default browser and prints its loopback URL. Use `--no-browser` to open the URL yourself. The terminal running the server accepts Ctrl+C to stop it.
 
 ## Make a first study
 

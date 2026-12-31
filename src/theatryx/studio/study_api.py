@@ -29,7 +29,7 @@ def summary(result: StudyResult, key: str) -> Row:
         ds = datasets(c)
         providers = []
         for k, rows in ds.items():
-            desc = describe(k, rows).model_dump()
+            desc = describe(k, rows, c).model_dump()
             desc["filters"] = {
                 f: sorted({str(r[f]) for r in rows if f in r})
                 for f in (
@@ -51,6 +51,16 @@ def summary(result: StudyResult, key: str) -> Row:
                     dict(index=r["index"], error=r.get("error"), metrics=r.get("metrics", {}))
                     for r in c.batch.get("runs", [])
                 ],
+                **(
+                    {
+                        "model_results": {
+                            k: v.model_dump(exclude={"inputs", "environment"})
+                            for k, v in c.model_results.items()
+                        }
+                    }
+                    if c.model_results
+                    else {}
+                ),
                 checks=c.checks,
                 objectives=c.objectives,
                 status=c.status,
@@ -87,7 +97,15 @@ def plot_data(result: StudyResult, names: list[str]) -> list[Row]:
                 rows = [
                     {
                         k: r.get(k)
-                        for k in ("platform", "time", "target", "sensor", "variant", field)
+                        for k in (
+                            "platform",
+                            "time",
+                            "target",
+                            "sensor",
+                            "variant",
+                            "request",
+                            field,
+                        )
                     }
                     for r in rows
                     if r.get(field) is not None and (field != "sample_m" or r.get("observable"))
@@ -133,6 +151,8 @@ def active_job(data: Row) -> Iterator[Job]:
 
 def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     key = data.get("id", "")
+    if op == "models":
+        return {"items": lib.models.catalog()}
     if op == "validate":
         return Study.model_validate(data["study"]).model_dump()
     if op in {"templates", "save"}:
@@ -175,7 +195,9 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     if op == "source":
         return {"scenario": (lib.run(key) if data["kind"] == "run" else lib.open(key))["scenario"]}
     if op == "estimate":
-        return estimate_study(Study.model_validate(data["study"]), data.get("detail", "full"))
+        selected = Study.model_validate(data["study"])
+        lib.models.check(selected.models)
+        return estimate_study(selected, data.get("detail", "full"))
     if op in {"cancel", "progress"}:
         with _lock:
             job = _jobs.get(key)
@@ -204,6 +226,7 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                     task.event.is_set,
                     detail=data.get("detail", "full"),
                     progress=task.progress,
+                    models=lib.models,
                 )
                 task.progress(dict(phase="Saving", completed=0, total=1))
                 key = uuid.uuid4().hex

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "theatryx"
-version = "0.0.3"
+version = "0.0.4"
 description = "Local execution of reproducible mission engineering studies"
 readme = "README.md"
 license = "Apache-2.0"
@@ -26,7 +26,7 @@ Repository = "https://github.com/theatryx/theatryx"
 theatryx = "theatryx.cli:main"
 
 [project.optional-dependencies]
-studio = ["astropy>=6.1,<8", "astropy-iers-data==0.2026.12.14.0.39.43", "numpy>=1.26,<3", "pyerfa>=2.0.1.5,<3", "sgp4==2.25"]
+studio = ["packaging>=23", "astropy>=6.1,<8", "astropy-iers-data==0.2026.12.14.0.39.43", "numpy>=1.26,<3", "pyerfa>=2.0.1.5,<3", "sgp4==2.25"]
 reports = ["openpyxl>=3.1,<4", "pyarrow>=16,<28", "reportlab>=4,<6", "pillow>=10,<14"]
 dev = ["build>=1.2", "pytest>=8", "ruff>=0.9", "mypy>=1.13", "types-PyYAML", "twine>=6"]
 
