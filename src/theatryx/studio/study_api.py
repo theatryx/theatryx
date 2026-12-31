@@ -103,7 +103,7 @@ def plot_data(result: StudyResult, names: list[str]) -> list[Row]:
                             "target",
                             "sensor",
                             "variant",
-                            "request",
+                            *(("request",) if provider in c.model_results else ()),
                             field,
                         )
                     }

@@ -177,3 +177,12 @@ def test_no_execution_on_read(models, monkeypatch):
     ] = 2
     with pytest.raises(ValueError, match="identity"):
         StudyResult.model_validate(spec)
+
+
+def test_only_model_plots_include_request_ids(models):
+    from theatryx.studio.study_api import plot_data
+
+    saved = run_study(definition(models), models=models, detail="summary")
+    chart = plot_data(saved, ["resources:battery_wh", "model.processing:margin_s"])[0]
+    assert "request" not in chart["resources:battery_wh"]["rows"][0]
+    assert chart["model.processing:margin_s"]["rows"][0]["request"] == "survey"
