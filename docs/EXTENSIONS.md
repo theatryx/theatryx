@@ -23,10 +23,15 @@ models = load_models(["theatryx-example-processing"])
 selection = models.select("processing", {"processing_s": 300.0})
 data = example_study("delivery").model_dump()
 data.update(version="2", models=[selection.model_dump()])
-data["requirements"].append(dict(
-    name="Ready by deadline", field="margin_s", op=">=", limit=0.0,
-    query=dict(provider="model.processing", field="margin_s", statistic="min"),
-))
+data["requirements"].append(
+    dict(
+        name="Ready by deadline",
+        field="margin_s",
+        op=">=",
+        limit=0.0,
+        query=dict(provider="model.processing", field="margin_s", statistic="min"),
+    )
+)
 study = Study.model_validate(data)
 result = run_study(study, models=models, detail="summary")
 assert result.ranking == [["Baseline"]]
