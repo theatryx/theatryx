@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "theatryx-example-processing"
 version = "0.1.0"
 description = "Synthetic ground processing example for Theatryx Studio"
+readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = ["theatryx[studio]>=0.0.4,<0.1"]
