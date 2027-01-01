@@ -1,6 +1,6 @@
 # Working with an STK study
 
-This is an unreleased Studio development feature. From **Scenario library**, choose **Import STK**. From an open study, use **File → Import STK** to merge. Choose one unprotected VDF, a ZIP of a scenario folder, the folder itself, or loose object files. Include the scenario and parent files when available. Review the names, units, model limitations and missing references. A group name lets you keep a second copy when stable source identifiers collide.
+From **Scenario library**, choose **Import STK**. From an open study, use **File → Import STK** to merge. Choose one unprotected VDF, a ZIP of a scenario folder, the folder itself, or loose object files. Include the scenario and parent files when available. Review the names, units, model limitations and missing references. A group name lets you keep a second copy when stable source identifiers collide.
 
 **Review native replacements before applying** opens an editable preview. You can also keep a partial study and return to **Imported objects** later. Defining a replacement design orbit or sensor records that decision in the source inventory. A selected unresolved object blocks the affected analysis. Other complete analyses can run. A new study made from loose objects needs explicit UTC bounds. A merge uses the open scenario’s time bounds. Save commits the complete document to the local library with its normal revision check.
 

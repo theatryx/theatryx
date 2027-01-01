@@ -1,27 +1,27 @@
 # Theatryx
 
-**Core 0.0.5 development** · [Run engineering verification](docs/FIDELITY.md) on a local installation from this checkout. Compare two image payloads, four regional architectures and optional STK 12 reference data. The latest published version is listed below.
+**Core 0.0.5 · Engineering fidelity and validation** — [Check the assumptions behind a mission decision](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/FIDELITY.md). Compare image payloads, four regional architectures and optional STK 12 reference data.
 
 Build a local mission study, change an engineering assumption, and hand a reviewer the inputs and evidence behind the result. Theatryx includes a Python SDK, a command-line interface and Studio, a local browser-based scenario editor.
 
 | Choose | What you can run |
 | --- | --- |
-| [Core 0.0.4](https://pypi.org/project/theatryx/0.0.4/) | Sampled elevation study, YAML missions and explicitly registered local packages |
-| [Core 0.0.4 with Studio](https://github.com/theatryx/theatryx/blob/v0.0.4/README.md#install-studio) | Offline authoring, design orbits, station masks, observation windows, comparisons and export |
+| [Core 0.0.5](https://pypi.org/project/theatryx/0.0.5/) | Sampled elevation study, YAML missions and explicitly registered local packages |
+| [Core 0.0.5 with Studio](https://github.com/theatryx/theatryx/blob/v0.0.5/README.md#install-studio) | Offline authoring, design orbits, station masks, observation windows, comparisons and export |
 
-**Trusted Studio models.** [Build a local ground-processing model](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/EXTENSIONS.md) and compare product readiness after a downlink. The standalone example is optional. Only enable packages you trust to run with your permissions.
+**Trusted Studio models.** [Build a local ground-processing model](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/EXTENSIONS.md) and compare product readiness after a downlink. The standalone example is optional. Only enable packages you trust to run with your permissions.
 
-**Mission Results.** [Run a decision study](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/MISSION.md) with editable targets, inspect the evidence and export a reproducible snapshot. Try Browse examples → Ground network expansion → Run study. Use the optional reports extra alongside studio for Excel, Parquet, PDF and PNG.
+**Mission Results.** [Run a decision study](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/MISSION.md) with editable targets, inspect the evidence and export a reproducible snapshot. Try Browse examples → Ground network expansion → Run study. Use the optional reports extra alongside studio for Excel, Parquet, PDF and PNG.
 
-**Example library.** [Browse 22 editable studies](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/STUDIES.md), configure moving platforms and payloads, schedule acquisitions, and run bounded local campaigns. Use a separate Studio library for model 3. Keep a backup before upgrading a saved study.
+**Example library.** [Browse 22 editable studies](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/STUDIES.md), configure moving platforms and payloads, schedule acquisitions, and run bounded local campaigns. Explore the additional model 4 designs in **Browse examples → Engineering fidelity**. Keep a backup before upgrading a saved study.
 
-**Larger studies.** Choose Full to inspect samples or Summary to retain windows, schedules and resource history without the sample tables. Try [Regional Network Optimization](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/STUDIES.md#one-day-studies). The included cases are synthetic. Runtime and memory depend on the scenario and machine.
+**Larger studies.** Choose Full to inspect samples or Summary to retain windows, schedules and resource history without the sample tables. Try [Regional Network Optimization](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/STUDIES.md#one-day-studies). The included cases are synthetic. Runtime and memory depend on the scenario and machine.
 
-The installation commands below target the 0.0.4 release. Before publication, install a reviewed local wheel with `python -m pip install "./theatryx-0.0.4-py3-none-any.whl[studio]"` or use the source instructions.
+In **Mission Results → Verification**, refine the search and compare verdicts. A changed event count or ranking withholds the recommendation. Numerical agreement on these synthetic inputs cannot establish flight accuracy.
 
 ## Reproduce a result
 
-Use CPython 3.11–3.14 in an empty working directory. The examples were verified locally on Windows with Python 3.12.10.
+Use CPython 3.11–3.14 in an empty working directory. The examples were verified locally on Windows with Python 3.12.3.
 
 ```shell
 python -m venv .venv
@@ -30,14 +30,14 @@ python -m venv .venv
 Activate with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in a POSIX shell.
 
 ```shell
-python -m pip install theatryx==0.0.4
+python -m pip install theatryx==0.0.5
 theatryx --version
 theatryx init mission.yaml
 theatryx validate mission.yaml
 theatryx run mission.yaml
 ```
 
-Look for **2 of 3 visible samples** in `steps.summary.output`. The synthetic station has a 10° elevation mask. At 00:00, 00:05 and 00:07 UTC the respective elevations are 0°, 45° and 90°. The unequal gaps give no continuous contact duration. [Study and assumptions](https://theatryx.io/study/) · [Verification cases](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/VALIDATION.md)
+Look for **2 of 3 visible samples** in `steps.summary.output`. The synthetic station has a 10° elevation mask. At 00:00, 00:05 and 00:07 UTC the respective elevations are 0°, 45° and 90°. The unequal gaps give no continuous contact duration. [Study and assumptions](https://theatryx.io/study/) · [Verification cases](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/VALIDATION.md)
 
 To inspect the same study with Python, run this from the directory containing the mission.
 
@@ -48,31 +48,31 @@ result = run(load_mission("mission.yaml"), builtin_registry())
 assert result["steps"]["summary"]["output"]["visible_samples"] == 2
 ```
 
-[Add a custom requirement package](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/PACKAGE_SPEC.md#add-a-requirement-check) to consume this summary and test whether the station saw at least two samples. Packages run as trusted Python code. Review them before registration.
+[Add a custom requirement package](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/PACKAGE_SPEC.md#add-a-requirement-check) to consume this summary and test whether the station saw at least two samples. Packages run as trusted Python code. Review them before registration.
 
 ## Install Studio
 
 Install Studio in a fresh environment. For Excel, Parquet, PDF and PNG exports, replace `[studio]` with `[studio,reports]`.
 
 ```shell
-python -m pip install "theatryx[studio]==0.0.4"
+python -m pip install "theatryx[studio]==0.0.5"
 python -m pip check
 theatryx --version
 theatryx studio --library study-library
 ```
 
-Check for `theatryx 0.0.4`. The base wheel supports the CLI and SDK without the optional scientific dependencies. The bundled viewer works offline. Keep a copy of your previous library and recreate desktop launchers when changing environments. See the [release checks](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/RELEASE.md).
+Check for `theatryx 0.0.5`. The base wheel supports the CLI and SDK without the optional scientific dependencies. The bundled viewer works offline. Keep a copy of your previous library and recreate desktop launchers when changing environments. See the [release checks](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/RELEASE.md).
 
 ## Try Studio from source
 
-Alternatively, use the source commands below from this checkout. For the short-pass study, follow the [replay instructions](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/STUDIO.md#review-a-comparison-and-refine-an-observation) and compare your result with the [recorded model behavior](https://github.com/theatryx/theatryx/blob/v0.0.4/verification/studio-review.md).
+Alternatively, use the source commands below from this checkout. For the short-pass study, follow the [replay instructions](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/STUDIO.md#review-a-comparison-and-refine-an-observation) and compare your result with the [recorded model behavior](https://github.com/theatryx/theatryx/blob/v0.0.5/verification/studio-review.md).
 
 ```shell
 python -m pip install ".[studio]"
 theatryx studio
 ```
 
-![Studio showing the coastal station, satellite and observation geometry on a globe](https://raw.githubusercontent.com/theatryx/theatryx/v0.0.4/docs/coastal-globe.png)
+![Studio showing the coastal station, satellite and observation geometry on a globe](https://raw.githubusercontent.com/theatryx/theatryx/v0.0.5/docs/coastal-globe.png)
 
 *Historical coastal example. Globe rendered with CesiumJS and Natural Earth imagery.*
 
@@ -80,12 +80,12 @@ theatryx studio
 2. Select **Atlantic field station**. In **Properties**, set **Minimum elevation** to 20° and choose **Apply changes**. **Run analysis** still targets the coastal study.
 3. Run again and open **Compare**. Surveyor loses about **624.45 seconds** of geometric coverage. Review the two affected pairs. Use **Save named run** to keep the trial and download the **Study bundle**.
 
-Geometric visibility alone cannot establish acquisition or data delivery. Narrow windows can fall between checks. The example runs offline after installation. Catalog searches can contact external providers. The analysis limit is 200,000 estimated evaluations. Reduce the number of pairs or the time span before changing the search spacing. See [Studio guide](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/STUDIO.md), [STK import support](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/STUDIO_IMPORT.md) and [verification and known limits](https://github.com/theatryx/theatryx/blob/v0.0.4/verification/studio-review.md).
+Geometric visibility alone cannot establish acquisition or data delivery. Narrow windows can fall between checks. The example runs offline after installation. Catalog searches can contact external providers. The analysis limit is 200,000 estimated evaluations. Reduce the number of pairs or the time span before changing the search spacing. See [Studio guide](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/STUDIO.md), [STK import support](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/STUDIO_IMPORT.md) and [verification and known limits](https://github.com/theatryx/theatryx/blob/v0.0.5/verification/studio-review.md).
 
 ## Work with the project
 
-[Contribute](https://github.com/theatryx/theatryx/blob/v0.0.4/CONTRIBUTING.md) · [Get help](https://github.com/theatryx/theatryx/blob/v0.0.4/SUPPORT.md) · [Report a security concern](https://github.com/theatryx/theatryx/blob/v0.0.4/SECURITY.md) · [Changes](https://github.com/theatryx/theatryx/blob/v0.0.4/CHANGELOG.md) · [Roadmap](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/ROADMAP.md)
+[Contribute](https://github.com/theatryx/theatryx/blob/v0.0.5/CONTRIBUTING.md) · [Get help](https://github.com/theatryx/theatryx/blob/v0.0.5/SUPPORT.md) · [Report a security concern](https://github.com/theatryx/theatryx/blob/v0.0.5/SECURITY.md) · [Changes](https://github.com/theatryx/theatryx/blob/v0.0.5/CHANGELOG.md) · [Roadmap](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/ROADMAP.md)
 
-[Architecture](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/ARCHITECTURE.md) · [Requirements](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/REQUIREMENTS.md) · [Development checks](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/RELEASE.md) · [Project vision](https://github.com/theatryx/theatryx/blob/v0.0.4/docs/VISION.md)
+[Architecture](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/ARCHITECTURE.md) · [Requirements](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/REQUIREMENTS.md) · [Development checks](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/RELEASE.md) · [Project vision](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/VISION.md)
 
-Core and its built-in packages use [Apache-2.0](https://github.com/theatryx/theatryx/blob/v0.0.4/LICENSE). See [third-party notices](https://github.com/theatryx/theatryx/blob/v0.0.4/THIRD_PARTY.md) for the viewer, data and dependencies.
+Core and its built-in packages use [Apache-2.0](https://github.com/theatryx/theatryx/blob/v0.0.5/LICENSE). See [third-party notices](https://github.com/theatryx/theatryx/blob/v0.0.5/THIRD_PARTY.md) for the viewer, data and dependencies.

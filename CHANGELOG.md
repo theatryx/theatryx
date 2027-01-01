@@ -1,6 +1,6 @@
 # Changes
 
-## 0.0.5 · in development
+## 0.0.5
 
 - Opt in to scenario and observation model 4 for J2 mean-element propagation, projected imaging, eclipse-aware energy and stepped contact rates.
 - Inspect convergence, import local STK 12 comparisons and export verification data. A changed verdict, event count or ranking withholds the recommendation.

@@ -1,9 +1,9 @@
-# Engineering fidelity and verification · Core 0.0.5 development
+# Engineering fidelity and verification · Core 0.0.5
 
-Install the Studio extra from this checkout or its reviewed candidate wheel into a clean environment. Use a separate library. Older versions cannot open model 4. Keep the original scenario when upgrading.
+Install the Studio extra into a clean environment. Use a separate library. Older versions cannot open model 4. Keep the original scenario when upgrading.
 
 ```shell
-python -m pip install ".[studio]"
+python -m pip install "theatryx[studio]==0.0.5"
 theatryx studio --library review-library
 ```
 

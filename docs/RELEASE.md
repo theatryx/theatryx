@@ -38,7 +38,7 @@ A candidate remains under review while any of these checks are missing. Review a
 
 Verify Core runs one Ubuntu job on Python 3.12 for pull requests that change code, tests, dependencies, packaging or the workflow, and on manual requests. It installs Core with Studio, runs Ruff lint and executes pytest. Pushes and documentation-only pull requests skip CI. Keep browser checks, type checking, formatting and distribution review local. Record cross-platform results separately.
 
-Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. Publication requires separate owner approval. For 0.0.4, attach the two verified files to the GitHub release for the protected tag. The repository owner dispatches release.yml on that tag with the reviewed SHA-256 digests. The tag-restricted pypi environment uses OIDC to upload those exact files. Recheck both public hashes and install from the index in a fresh environment.
+Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. Publication requires separate owner approval. For 0.0.5, attach the two verified files to the GitHub release for the protected tag. The repository owner dispatches release.yml on that tag with the reviewed SHA-256 digests. The tag-restricted pypi environment uses OIDC to upload those exact files. Recheck both public hashes and install from the index in a fresh environment.
 
 ## Extension acceptance
 
