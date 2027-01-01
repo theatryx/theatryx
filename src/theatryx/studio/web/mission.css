@@ -48,3 +48,21 @@
 #editor .scenario-bar{overflow-x:auto;white-space:nowrap}
 #editor #active-analysis{width:min(16vw,235px);min-width:100px}
 @media(max-width:880px){.m-grid,.m-layout{grid-template-columns:1fr}.m-layout aside{position:static}#m-body{padding:8px}.m-top,#m-tabs{padding:6px}}
+
+.tr-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr);gap:12px;margin:12px 0}
+.tr-layout aside,.tr-layout section{min-width:0;overflow-wrap:anywhere}
+.tr-layout button[aria-pressed=true]{background:#d1f4e9;color:#103e39}
+.tr-layout circle[role=button]{cursor:pointer;stroke:#fff;stroke-width:2}
+.tr-layout circle[aria-pressed=true],.tr-layout circle:focus{stroke:#173e40;stroke-width:3}
+.tr-layout .m-table{max-height:32vh}
+.tr-layout .m-table button{white-space:normal;text-align:left}
+.tr-bar{display:grid;grid-template-columns:1.3fr 2fr 75px;align-items:center;gap:8px;padding:4px 0}
+.tr-bar div{background:linear-gradient(90deg,#edf2ee 49.8%,#51645b 50%,#edf2ee 50.2%);position:relative;height:16px}
+.tr-bar i{position:absolute;height:16px}
+#tr-saved{display:grid;gap:5px}
+#tr-reasons .m-table{max-height:22vh}
+#tr-counts{padding:8px 14px;background:#fff}
+#tr-table .m-table{max-height:62vh}
+@media(max-width:1024px){.tr-layout{grid-template-columns:minmax(0,1fr)}}
+.tr-fraction{display:grid;grid-template-columns:1.6fr 1fr 110px;gap:10px;align-items:center;margin:8px 0}
+.tr-fraction meter{width:100%;height:1.5em}

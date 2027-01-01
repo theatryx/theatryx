@@ -1,5 +1,9 @@
 # Theatryx
 
+**Core 0.0.6 · Advanced trade studies · local candidate** — [Explore alternatives](docs/TRADES.md) with design grids, shared uncertainty draws, per-trial models, Pareto comparisons and numerical verification. Install the reviewed local wheel with `python -m pip install "./theatryx-0.0.6-py3-none-any.whl[studio]"`. Launch `theatryx studio` and choose **Trade studies → Ground network sizing**. Keep your previous library and use a new evaluation directory.
+
+## Published installation and examples
+
 **Core 0.0.5 · Engineering fidelity and validation** — [Check the assumptions behind a mission decision](https://github.com/theatryx/theatryx/blob/v0.0.5/docs/FIDELITY.md). Compare image payloads, four regional architectures and optional STK 12 reference data.
 
 Build a local mission study, change an engineering assumption, and hand a reviewer the inputs and evidence behind the result. Theatryx includes a Python SDK, a command-line interface and Studio, a local browser-based scenario editor.

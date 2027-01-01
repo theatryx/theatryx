@@ -2,6 +2,7 @@ import {$,esc as e} from "./forms.js";
 import {explore,button as b,options,table,fmt,sendFile,formats} from "./explore.js";
 
 import {setupModels, modelEvidence, modelComparison} from "./extensions.js";
+import {tradeWorkspace} from "./trades.js";
 import {tracked} from "./progress.js";
 const tabs=["Summary","Requirements","Performance","Resources","Trade studies","Data Explorer","Verification"];
 const badge=x=>'<strong class="m-badge '+e(x)+'">'+e(x)+'</strong>';
@@ -30,6 +31,8 @@ export function workspace(api,download,open,inspect,editor){
    body.innerHTML="";message("");body.scrollTop=0;
    bind("m-history",history);bind("m-close",()=>modal.close());
  }
+ const trades=tradeWorkspace({api,show,bind,body,download,load,message});
+ bind("trade-open",trades.library);
  async function history(){
     show("Mission Results · Saved studies",result?b("m-back","Back to results"):"");
     bind("m-back",()=>render());
@@ -41,7 +44,7 @@ export function workspace(api,download,open,inspect,editor){
     previous=prior;
     detail=data.cases[0].detail||"full";
     result=data;study=structuredClone(data.study);panels=[...study.dashboard.panels];wide=[];overlay=true;
-    index=study.example_id==="image"?1:study.models?.length?0:Math.min(1,result.cases.length-1);query={provider:"coverage"};
+    index=study.example_id==="image"&&result.cases.length>1?1:study.models?.length?0:Math.min(1,result.cases.length-1);query={provider:"coverage"};
     library=(await request("templates")).items;
     await render(0);
  }
@@ -59,6 +62,7 @@ export function workspace(api,download,open,inspect,editor){
  }
  async function example(id,mode){
    $("dialog").close();
+   if(mode==="trade")return trades.library();
    show("Loading study");
    try{
      result=null;detail=recommended(id);
@@ -97,6 +101,8 @@ export function workspace(api,download,open,inspect,editor){
    show("Mission · Study setup",(result?b("m-back","Original results"):"")+b("m-save","Save definition")+b("m-run","Run study",true));
    bind("m-back",()=>load(result));
    $("m-actions").insertAdjacentHTML("afterbegin",b("m-demo","Fidelity studies"));
+   $("m-actions").insertAdjacentHTML("afterbegin",b("m-grid","Explore trade"));
+   bind("m-grid",()=>{sync();return trades.fromStudy(study,detail)});
    bind("m-demo",()=>{
      show("Engineering fidelity · synthetic studies",b("m-return","Back to setup"));
      bind("m-return",configure);

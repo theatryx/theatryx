@@ -118,12 +118,6 @@ def export_study(
         "input_sha256": c.report["result"]["input_sha256"],
         "version": result.study.version,
     }
-    if fmt == "json":
-        return json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
-    if fmt == "csv":
-        csvfile = io.StringIO(newline="")
-        csv.writer(csvfile, delimiter=q.delimiter).writerows(table(data))
-        return csvfile.getvalue().encode()
     if fmt == "zip":
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -188,6 +182,19 @@ def export_study(
                     ],
                 ]
             )
+    return render_table(data, fmt, q, y, summary, notes)
+
+
+def render_table(
+    data: Row, fmt: str, q: DataQuery, y: str, summary: list[list[Any]], notes: list[str]
+) -> bytes:
+    """Render a prepared selection without re-executing the underlying study."""
+    if fmt == "json":
+        return json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
+    if fmt == "csv":
+        csvfile = io.StringIO(newline="")
+        csv.writer(csvfile, delimiter=q.delimiter).writerows(table(data))
+        return csvfile.getvalue().encode()
     if fmt == "html":
 
         def markup(rows: list[list[Any]]) -> str:

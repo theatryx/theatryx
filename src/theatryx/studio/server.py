@@ -322,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
                 "progress.js",
                 "startup.js",
                 "mission.js",
+                "trades.js",
                 "extensions.js",
                 "mission.css",
                 "explore.js",

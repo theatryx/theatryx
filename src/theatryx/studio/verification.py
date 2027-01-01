@@ -217,14 +217,26 @@ def inspect_pairs(
     result: StudyResult, changes: set[tuple[str, str]], cancel: Cancel, progress: Progress
 ) -> list[str]:
     """Isolate a changed pair on two one-second grids half a step apart."""
+    pairs = {
+        (name, pair_id): next(c for c in result.cases if c.name == name).report["pairs"][pair_id]
+        for name, pair_id in sorted(changes)[:8]
+    }
+    notes = probe_pairs(result.study, pairs, cancel, progress)
+    if len(changes) > 8:
+        notes.append(f"Shifted probes cover 8 of {len(changes)} changed pairs.")
+    return notes
+
+
+def probe_pairs(
+    study: Study, pairs: dict[tuple[str, str], Row], cancel: Cancel, progress: Progress
+) -> list[str]:
+    """Repeat only the affected sensor and target on staggered fine grids."""
     from . import run_analysis
 
     notes = []
-    for name, pair_id in sorted(changes)[:8]:
-        case = next(c for c in result.cases if c.name == name)
-        pair = case.report["pairs"][pair_id]
-        original = result.study.designs[name]
-        key = result.study.analysis
+    for (name, _), pair in pairs.items():
+        original = study.designs[name]
+        key = study.analysis
         a = original.analyses[key]
         span = a.interval or original.interval
         step = min(1.0, a.settings.search_step_s / 4)
@@ -250,8 +262,6 @@ def inspect_pairs(
         notes.append(
             f"{label} / {step:g} s probes, offsets 0 and {step / 2:g} s. Window durations (s) {counts[0][:8]} and {counts[1][:8]}."
         )
-    if len(changes) > 8:
-        notes.append(f"Shifted probes cover 8 of {len(changes)} changed pairs.")
     return notes
 
 

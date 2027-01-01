@@ -151,6 +151,10 @@ def active_job(data: Row) -> Iterator[Job]:
 
 def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     key = data.get("id", "")
+    if op.startswith("trade/"):
+        from .trade_api import handle_trade
+
+        return handle_trade(lib, op[6:], data)
     if op == "models":
         return {"items": lib.models.catalog()}
     if op == "validate":

@@ -1,12 +1,12 @@
-# Verify Core 0.0.5
+# Verify Core 0.0.6
 
 Run the [development checks](../CONTRIBUTING.md) in an isolated environment. Use an empty output directory for each candidate. From the checkout run
 
 ```shell
 python -m build
 python -m twine check --strict dist/*
-python tests/smoke_dist.py dist/theatryx-0.0.5-py3-none-any.whl
-python tests/smoke_dist.py dist/theatryx-0.0.5.tar.gz
+python tests/smoke_dist.py dist/theatryx-0.0.6-py3-none-any.whl
+python tests/smoke_dist.py dist/theatryx-0.0.6.tar.gz
 ```
 
 The build produces a source distribution and builds the wheel from it. Inspect both inventories and third-party notices. Each smoke test installs outside the checkout, exercises the CLI and reproduces the sampled verdict. For an offline test supply `--wheelhouse PATH`. Install the Studio extra from the wheel in another clean environment and run `python tests/studio_browser.py --python PATH_TO_INSTALLED_PYTHON` with Playwright and Chromium available to the test harness.
@@ -27,7 +27,7 @@ Use a disposable library. At 1366×768 and 1920×1080 open View and toggle Explo
 
 Use the same wheel and source archive for every review. Build from a clean checkout with LF text files. Record SHA-256 for both distributions and compare the installed Python files to the checkout. Keep the version, source revision, source fingerprint and archive digest together.
 
-1. For CPython 3.11 through 3.14 on Windows, macOS and Linux, record the system and Python version. Run both smoke tests. Install the Studio wheel in a new environment with `python -m pip install "./dist/theatryx-0.0.5-py3-none-any.whl[studio]"`. Run `python -m pip check`. Confirm `theatryx --version` and that `theatryx.__file__` points inside that environment before running the tests against it.
+1. For CPython 3.11 through 3.14 on Windows, macOS and Linux, record the system and Python version. Run both smoke tests. Install the Studio wheel in a new environment with `python -m pip install "./dist/theatryx-0.0.6-py3-none-any.whl[studio]"`. Run `python -m pip check`. Confirm `theatryx --version` and that `theatryx.__file__` points inside that environment before running the tests against it.
 2. In a separate environment initialize a mission with 0.0.1. Upgrade using the local wheel, validate and rerun the original mission. Expect two visible samples of three. Then add the Studio extra. Keep original libraries and previously exported bundles intact.
 3. On each native desktop use a disposable account with a fresh home directory. Run `theatryx studio --create-launcher DIRECTORY` in the installed environment, using an empty existing directory. Open the generated launcher from the desktop. Confirm the browser connects to loopback, create and save the coastal example, exit with **File → Stop Studio**, relaunch, reopen, rerun offline and stop again. Test both the launcher and the installed [browser workflow](STUDIO.md#dependencies-and-verification). Report failures and unavailable machines separately.
 4. Follow the [comparison and short-pass exercise](STUDIO.md#review-a-comparison-and-refine-an-observation). Compare CLI and SDK outputs, verify the sample and event warnings, and replay the scenario from a saved ZIP in a fresh library. A separate reviewer should repeat the installation and study without coaching. Preserve the historical results and document differences in software and input evidence.
@@ -38,7 +38,7 @@ A candidate remains under review while any of these checks are missing. Review a
 
 Verify Core runs one Ubuntu job on Python 3.12 for pull requests that change code, tests, dependencies, packaging or the workflow, and on manual requests. It installs Core with Studio, runs Ruff lint and executes pytest. Pushes and documentation-only pull requests skip CI. Keep browser checks, type checking, formatting and distribution review local. Record cross-platform results separately.
 
-Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. Publication requires separate owner approval. For 0.0.5, attach the two verified files to the GitHub release for the protected tag. The repository owner dispatches release.yml on that tag with the reviewed SHA-256 digests. The tag-restricted pypi environment uses OIDC to upload those exact files. Recheck both public hashes and install from the index in a fresh environment.
+Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. Publication requires separate owner approval. For 0.0.6, attach the two verified files to the GitHub release for the protected tag. The repository owner dispatches release.yml on that tag with the reviewed SHA-256 digests. The tag-restricted pypi environment uses OIDC to upload those exact files. Recheck both public hashes and install from the index in a fresh environment.
 
 ## Extension acceptance
 
@@ -61,6 +61,16 @@ python tests/studio_browser.py --python PATH_TO_PYTHON --channel msedge --screen
 Keep the log. Inspect failed requests, disconnects and timing separately from the intentional fault cases. Verify the displayed values against the installed examples before updating the website. Include the website revision and build and browser results with every user-facing review. Deploy only after the matching release and separate approval.
 
 
-## Additional 0.0.5 verification
+## Regression of 0.0.5 verification
 
 Review [the fidelity reference matrix](../verification/fidelity.md) and run the licensed reference scripts on a Windows host. Measure the upgraded regional-both case separately using the same 120 s median and 2 GiB peak thresholds. Run tests/fidelity_browser.py with --python pointing to the installed Studio interpreter and the separately enabled processing example. Verify both readiness margins, contact discrepancies, explicit exclusions, original study hashes and exported evidence. A successful installation alone does not establish numerical agreement.
+
+## Trade acceptance
+
+Install the reviewed processing wheel separately. Run `python tests/trade_browser.py --python PATH_TO_INSTALLED_PYTHON --channel msedge`. Check both enrollment through Study setup and the trade library in a disposable workspace.
+
+Run `python -I verification/scale_suite.py trade-times.jsonl trade-image trade-robustness trade-regional`. Five fresh processes per case must stay below 2 GiB peak each with median limits of 30, 120 and 360 seconds respectively. Report refinement time separately.
+
+Run `python -I verification/trades006.py --case trade-image --evidence image` with the installed Studio interpreter. Repeat for trade-boundary, trade-robustness, trade-network and trade-regional, each with a new output directory. The script explicitly loads the reviewed processing example for the applicable cases. Require CLI and SDK equality, exact replay and comparison of both refined grids. See [expected decisions](TRADES.md).
+
+Before publication the owner must reproduce the image, boundary and uncertainty cases on a second machine. Keep wheel and source hashes, processing build, environment, results and discrepancies. Record independent engineering review as an alpha milestone. Separate owner approvals apply to public source, package publication and website promotion.

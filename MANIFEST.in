@@ -5,5 +5,6 @@ recursive-include tests *.py
 recursive-include tests/fixtures *.json
 include verification/scale_suite.py verification/studio_benchmark.py verification/studio_reference.py verification/stk_pair.py tools/bundle_cesium.py tools/mission_previews.py
 recursive-include verification *.md
+include verification/trades006.py
 include verification/fidelity_baseline.py verification/stk_geometry.py verification/stk_orbits.py verification/stk_payloads.py verification/decisions005.py verification/processing005.py
 include requirements/reference.txt

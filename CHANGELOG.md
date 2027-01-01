@@ -1,5 +1,11 @@
 # Changes
 
+## 0.0.6 · candidate
+
+- Compare design grids, shared draws and trusted per-trial post-delivery calculations using version 3 trade definitions.
+- Inspect feasibility, Pareto alternatives, threshold changes and sensitivity. Capture a selection with an engineering rationale.
+- Replay exact trials, verify all decision evidence on finer grids and export reports. Open the four [trade exercises](docs/TRADES.md).
+
 ## 0.0.5
 
 - Opt in to scenario and observation model 4 for J2 mean-element propagation, projected imaging, eclipse-aware energy and stepped contact rates.

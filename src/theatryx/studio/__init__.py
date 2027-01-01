@@ -47,10 +47,23 @@ from .reports import COMPARE
 from .routes import generate_route
 from .stk import apply_stk, preview_stk
 from .studies import example, examples
+from .trade_analysis import compare_trade, query_trade, trade_example, verify_trade
+from .trade_exports import export_trade
+from .trades import TradeResult, TradeStudy, preview_trade, replay_trade, run_trade
 from .variants import campaign, generate
 from .verification import VerificationReport, verify_study
 
 __all__ = [
+    "TradeStudy",
+    "TradeResult",
+    "preview_trade",
+    "run_trade",
+    "compare_trade",
+    "query_trade",
+    "verify_trade",
+    "trade_example",
+    "replay_trade",
+    "export_trade",
     "VerificationReport",
     "verify_study",
     "fidelity_study",

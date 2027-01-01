@@ -1,5 +1,7 @@
 # Studio engineering studies
 
+Open the [advanced trade exercises](TRADES.md) separately for structured grids, uncertainty, Pareto alternatives and decision verification.
+
 Core includes 22 offline synthetic studies plus [engineering fidelity examples](FIDELITY.md) for image readiness and regional sizing. Try [ground processing](EXTENSIONS.md) as a separate optional extension of Downlink station selection. Existing Studio studies retain their selected calculation. Use a new library for development work. Use matching scenario and observation versions 3 or 4 for engineering settings. [Model 4 and verification](FIDELITY.md) are opt-in. Keep a copy of the original before saving an upgrade.
 
 ## One-day studies

@@ -13,6 +13,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"theatryx {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
+    from .trade_cli import configure
+
+    configure(commands.add_parser("trade", help="Explore, compare, verify and export designs"))
     studio = commands.add_parser("studio", help="Open the local browser scenario editor")
     studio.add_argument("--library", type=Path, help="Directory for the local scenario library")
     studio.add_argument(
@@ -177,7 +180,11 @@ def main(argv: list[str] | None = None) -> int:
                     "Use --enable-model at launch. Generated launchers never activate packages."
                 )
             models = load_models(args.enable_model)
-        if args.command == "studio":
+        if args.command == "trade":
+            from .trade_cli import execute
+
+            result = execute(args)
+        elif args.command == "studio":
             from .studio.server import serve
 
             if args.create_launcher:

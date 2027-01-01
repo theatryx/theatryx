@@ -1,5 +1,7 @@
 # Mission Results in Studio
 
+Use **Explore trade** in Study setup to create a [version 3 trade definition](TRADES.md) from an ordinary study. The original study and legacy campaign workflow below retain their existing behavior.
+
 ## Choosing detail
 
 Use Full for sample margins, position and relative geometry queries. Summary retains windows, coverage, gaps, resource traces, delivery records and decision evidence. The event solver uses the same settings in both modes. Missing series produce an undetermined requirement and cannot establish a ranking. A saved Summary snapshot cannot supply individual samples. Re-run the selected design or campaign trial in Full.

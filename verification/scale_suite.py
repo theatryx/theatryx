@@ -50,7 +50,17 @@ def main():
             elapsed, peaks = [], []
             for i in range(args.repeat):
                 proc = subprocess.run(
-                    [sys.executable, "-I", str(runner), "--case", name],
+                    [
+                        sys.executable,
+                        "-I",
+                        str(
+                            runner.with_name("trades006.py")
+                            if name.startswith("trade-")
+                            else runner
+                        ),
+                        "--case",
+                        name,
+                    ],
                     capture_output=True,
                     text=True,
                 )
@@ -79,6 +89,9 @@ def main():
                 flush=True,
             )
             target = {
+                "trade-image": 30,
+                "trade-robustness": 120,
+                "trade-regional": 360,
                 "walker35": 30,
                 "regional": 120,
                 "regional480": 120,
