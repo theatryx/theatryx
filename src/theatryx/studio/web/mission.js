@@ -3,7 +3,7 @@ import {explore,button as b,options,table,fmt,sendFile,formats} from "./explore.
 
 import {setupModels, modelEvidence, modelComparison} from "./extensions.js";
 import {tracked} from "./progress.js";
-const tabs=["Summary","Requirements","Performance","Resources","Trade studies","Data Explorer"];
+const tabs=["Summary","Requirements","Performance","Resources","Trade studies","Data Explorer","Verification"];
 const badge=x=>'<strong class="m-badge '+e(x)+'">'+e(x)+'</strong>';
 const delta=(x,y)=>typeof x==="number"&&typeof y==="number"?(x>y?"+":"")+fmt(x-y):"—";
 const limit=m=>e(m.op)+" "+fmt(m.limit)+(m.op==="between"?" and "+fmt(m.upper):"")+" "+e(m.unit);
@@ -15,7 +15,7 @@ const colors=["#007565","#a84c06","#285ea4","#743ba2","#aa3358"];
 export function workspace(api,download,open,inspect,editor){
  const modal=$("mission"),body=$("m-body");
  let detail="full", readModels=()=>{}, previous=null;
- const recommended=id=>["regional480","robustness25"].includes(id)?"summary":"full";
+ const recommended=id=>id?.startsWith("regional-")||["regional480","robustness25"].includes(id)?"summary":"full";
  let result,study,index=0,tab=0,panels=[],wide=[],overlay=true,query,library=[],generation=0,job;
  const request=(op,args={})=>api("mission/"+op,args);
  const call=(op,args={})=>request(op,{id:result.id,case:index,...args});
@@ -41,7 +41,7 @@ export function workspace(api,download,open,inspect,editor){
     previous=prior;
     detail=data.cases[0].detail||"full";
     result=data;study=structuredClone(data.study);panels=[...study.dashboard.panels];wide=[];overlay=true;
-    index=study.models?.length?0:Math.min(1,result.cases.length-1);query={provider:"coverage"};
+    index=study.example_id==="image"?1:study.models?.length?0:Math.min(1,result.cases.length-1);query={provider:"coverage"};
     library=(await request("templates")).items;
     await render(0);
  }
@@ -74,7 +74,7 @@ export function workspace(api,download,open,inspect,editor){
    if(!analysis)throw Error("Select an analysis first.");
    const active=exampleId?await request("definition",{id:exampleId}):null;
    result=null;detail=$("detail").value;
-   study={...active,name:doc.name,objective:active?.objective||"",analysis,designs:active&&exampleId!=="robustness25"?{Baseline:active.designs.Baseline,"Current design":doc}:{"Current design":doc},requirements:active?.requirements||[],objectives:active?.objectives||[],dashboard:active?.dashboard||{version:"1",panels:["requirements","windows","timeline","gaps"]}};
+   study={...active,name:doc.name,objective:active?.objective||"",analysis,designs:active?.designs.Baseline&&exampleId!=="robustness25"?{Baseline:active.designs.Baseline,"Current design":doc}:{"Current design":doc},requirements:active?.requirements||[],objectives:active?.objectives||[],dashboard:active?.dashboard||{version:"1",panels:["requirements","windows","timeline","gaps"]}};
    await configure();
  }
  function sync(){
@@ -96,6 +96,13 @@ export function workspace(api,download,open,inspect,editor){
  async function configure(){
    show("Mission · Study setup",(result?b("m-back","Original results"):"")+b("m-save","Save definition")+b("m-run","Run study",true));
    bind("m-back",()=>load(result));
+   $("m-actions").insertAdjacentHTML("afterbegin",b("m-demo","Fidelity studies"));
+   bind("m-demo",()=>{
+     show("Engineering fidelity · synthetic studies",b("m-return","Back to setup"));
+     bind("m-return",configure);
+     body.innerHTML="<h2>Image to analyst deadline</h2><p>Compare two cameras and two ground stations. Add the trusted processing model and its readiness requirement to evaluate the analyst deadline.</p>"+b("image","Compare four designs",true)+"<h2>Regional mission sizing</h2><p>Run each 480-pair day separately in Summary. Compare the saved deliveries, reserve and storage limits.</p>"+["base","storage","power","both"].map((k,i)=>b("regional-"+k,["15 Wh / 100 MB","15 Wh / 150 MB","20 Wh / 100 MB","20 Wh / 150 MB"][i])).join(" ");
+     for(const id of ["image","regional-base","regional-storage","regional-power","regional-both"])bind(id,()=>example(id,"setup"));
+   });
    const catalog=(await request("models")).items;
    const {runs,scenarios}=await request("sources"),sources=[...runs.map(r=>({...r,kind:"run"})),...scenarios.map(r=>({...r,kind:"scenario"}))];
    function rules(key){
@@ -134,7 +141,7 @@ export function workspace(api,download,open,inspect,editor){
       bind(key+i+"up",()=>{sync();if(i)study[key].splice(i-1,0,...study[key].splice(i,1));return configure()});
    });
    Object.keys(study.designs).forEach((name,i)=>{
-      bind("m-edit"+i,()=>{sync();modal.close();open(structuredClone(study.designs[name]),study.analysis,study.example_id,study.models?.length?{study:structuredClone(study),name}:null)});
+      bind("m-edit"+i,()=>{sync();modal.close();open(structuredClone(study.designs[name]),study.analysis,study.example_id,(study.models?.length||study.designs[name].model_version==="4")?{study:structuredClone(study),name}:null)});
       bind("m-remove"+i,()=>{sync();delete study.designs[name];return configure()});
    });
    bind("m-source-add",async()=>{
@@ -170,6 +177,7 @@ export function workspace(api,download,open,inspect,editor){
     return table(["Measure",base.name,c.name,"Change","Required","Verdict","Margin"],rows);
  }
  function conclusion(c){
+    if(result.verification&&result.verification.status!=="verified")return "Recommendation withheld. Inspect Verification.";
     if(result.cases.length>1)return result.conclusion;
     if(study.sweep && c.trials?.length){
        const rule=study.requirements.find(m=>m.query.provider==="campaign" && m.query.statistic==="compliance_pct");
@@ -306,6 +314,62 @@ export function workspace(api,download,open,inspect,editor){
    if(!grid.children.length)grid.textContent=resources?"No resource or task model in this snapshot. Try Power, Storage or Delivery.":"Add a plot or reset the dashboard.";
  }
  async function save(item){library=(await request("save",{item})).items}
+ function verification(c){
+   const v=result.verification;
+   if(!result.id){body.innerHTML="<p>Run this study to create a snapshot before verifying it.</p>";return}
+   body.innerHTML='<h2>Engineering Verification · '+e(v?.status||"Provisional")+'</h2>'+
+     '<p>Compare two finer time grids. Each pass halves sampling, search and boundary tolerance. Large runs process geometry in batches before scheduling all pairs together.</p>'+
+     '<p>Estimated work · '+(Object.values(result.study.designs).length*2)+' additional design runs plus focused checks for changed contacts.</p>'+
+     '<div class="m-row">'+b("m-verify","Verify results",true)+b("m-snapshot","Save input snapshot")+b("m-import-check","Import comparison")+(v?b("m-save-check","Export report"):"")+'</div>'+
+     '<input id="m-check-file" type="file" hidden accept=".json"><div id="m-check-progress"></div>'+
+     '<details><summary>Compare with local STK 12</summary><p>Save input snapshot. In a licensed environment with the STK Python API, run this command and import the resulting report. Enable the same trusted processing package if used.</p><code>theatryx verify snapshot.json --stk --out comparison.json</code></details>';
+   bind("m-verify",async()=>{
+     const host=$("m-check-progress");
+     $("m-verify").disabled=true;
+     try{
+       const data=await tracked(api,"mission/verify",{id:result.id},host);
+       if(host.isConnected){result=data;await render(6)}
+     }finally{if($("m-verify"))$("m-verify").disabled=false}
+   });
+   bind("m-snapshot",async()=>{
+     const response=await fetch("/api/mission/snapshot",{method:"POST",headers:{"Content-Type":"application/json","X-Theatryx":"studio"},body:JSON.stringify({id:result.id})});
+     if(!response.ok)throw Error("Snapshot download failed");
+     download("snapshot.json",await response.blob(),"application/json");
+   });
+   bind("m-save-check",()=>download("verification.json",JSON.stringify(v,null,2),"application/json"));
+   bind("m-import-check",()=>$("m-check-file").click());
+   $("m-check-file").onchange=async ev=>{
+      const file=ev.target.files[0];if(!file)return;
+      try{result=await call("attach",{report:JSON.parse(await file.text())});await render(6)}catch(err){message(err.message)}
+   };
+   if(!v)return;
+   const data=v.convergence.filter(r=>r.design===c.name);
+   body.insertAdjacentHTML("beforeend",'<p>'+e(result.origin==="imported"?"Imported evidence. Confirm its source.":"Checked on this machine.")+' '+e(v.recommendation||"No recommendation")+'</p>'+
+     v.issues.map(x=>'<p class="m-alert">'+e(x)+'</p>').join("")+
+     '<h3>Convergence · '+e(c.name)+'</h3>'+table(["Sample s","Search s","Tolerance s","Windows","Delivered MB","Min Wh","Peak MB","Status","Rank"],data.map(r=>[r.sample_step_s,r.search_step_s,r.tolerance_s,r.windows,r.delivered_mb,r.minimum_wh,r.peak_mb,r.status,r.rank].map(fmt)))+
+     table(["Search s","Requirement","Margin","Unit","Verdict"],data.flatMap(r=>r.checks.map(q=>[fmt(r.search_step_s),e(q.name),fmt(q.margin),e(q.unit),e(q.status)])))+
+     '<h3>Reference agreement</h3>'+v.scope.map(x=>'<p>'+e(x)+'</p>').join("")+
+     (v.references.length?table(["Quantity","Count","Max","RMS","P95","Worst s","Limit","Result"],v.references.map(r=>[e(r.quantity),fmt(r.count),fmt(r.maximum),fmt(r.rms),fmt(r.p95),fmt(r.worst_s),fmt(r.tolerance),r.pass?"Pass":"Discrepancy"])):"<p>No STK comparison attached. Convergence checks only.</p>")+
+     '<div id="m-residual"></div><details><summary>Evidence identity</summary><code>'+e(v.fingerprint)+'</code></details>');
+   const requirements=data[0]?.checks||[];
+   if(requirements.length){
+     body.insertAdjacentHTML("beforeend",'<h3>Requirement margin by refinement</h3>'+list("m-limit-plot",requirements.map(q=>q.name),requirements[0].name)+'<p>Original, half step, quarter step</p><div id="m-limit-chart"></div>');
+     const draw=()=>{
+       const i=$("m-limit-plot").selectedIndex;
+       plot($("m-limit-chart"),[{i:index,name:c.name,rows:data.map(row=>({margin:row.checks[i]?.margin}))}],"margin",requirements[i].unit||"",0);
+     };
+     $("m-limit-plot").onchange=draw;draw();
+   }
+   const choices=v.references.filter(x=>x.residuals.length);
+   if(choices.length){
+     const host=$("m-residual");
+     host.innerHTML=list("m-series",choices.map(x=>x.quantity),choices[0].quantity)+'<div class="m-plot" id="m-reference-plot"></div>';
+     const replot=()=>{const x=choices[$("m-series").selectedIndex],span=study.designs[c.name];
+       const start=Date.parse((span.analyses[study.analysis].interval||span.interval).start);
+       plot($("m-reference-plot"),[{i:index,name:x.quantity,rows:x.residuals.map(([t,residual])=>({time:new Date(start+t*1000).toISOString(),residual}))}],"residual","",x.tolerance)};
+     $("m-series").onchange=replot;replot();
+   }
+ }
  async function render(next=tab){
    const ticket=++generation;
    study=structuredClone(result.study);
@@ -331,7 +395,8 @@ export function workspace(api,download,open,inspect,editor){
         bind("m-replay",async()=>{study=await call("replay",{variant:+$("m-trial").value});detail="full";await run()});
      }
      result.cases.forEach((_,i)=>bind("choose"+i,()=>{index=i;return render(0)}));
-   }else await explore({result,index,q:query,call,bind,download,reopen:evidence,saved:library.filter(x=>x.query).sort((a,b)=>Number(b.favorite)-Number(a.favorite)),saveQuery:async item=>{await save(item);await evidence(item.query);message("Query saved.")},
+   }else if(tab===6)verification(c);
+   else await explore({result,index,q:query,call,bind,download,reopen:evidence,saved:library.filter(x=>x.query).sort((a,b)=>Number(b.favorite)-Number(a.favorite)),saveQuery:async item=>{await save(item);await evidence(item.query);message("Query saved.")},
     draw:(node,rows,key,unit)=>plot(node,[{i:index,name:c.name,rows}],key,unit),
     add:(q,kind,actual,name)=>{
        study=structuredClone(result.study);
@@ -341,6 +406,10 @@ export function workspace(api,download,open,inspect,editor){
     }});
    if(ticket!==generation)return;
    body.insertAdjacentHTML("afterbegin",'<div class="m-caption">'+e(study.name)+' · '+(c.detail==="summary"?"Summary · Rerun in Full for sample and state tables · ":"")+(study.example_id?"Illustrative thresholds · ":"")+(result.id?"Snapshot":"Bundled preview · Run study to save and explore results")+' · '+e(result.created)+'</div>'+c.warnings.map(w=>'<p class="m-alert">'+e(w)+'</p>').join(""));
+   if(result.id&&tab===0){
+     body.insertAdjacentHTML("afterbegin",'<div class="m-row">'+b("m-review","Verification · "+(result.verification?.status||"Provisional"))+'</div>');
+     bind("m-review",()=>render(6));
+   }
    c.checks.forEach((_,i)=>bind("m-evidence"+i,()=>evidence(study.requirements[i].query)));
    bind("m-performance",()=>render(2));bind("m-trades",()=>render(4));bind("m-data",()=>render(5));
  }

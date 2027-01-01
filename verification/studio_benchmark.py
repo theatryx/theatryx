@@ -66,12 +66,14 @@ def workload(name: str) -> Scenario:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", required=True, choices=[*CASES, "regional480", "robustness25"])
+    parser.add_argument(
+        "--case", required=True, choices=[*CASES, "regional480", "robustness25", "regional-both"]
+    )
     name = parser.parse_args().case
     from theatryx.studio import example_study, run_study
 
     study = example_study(name) if name not in CASES else None
-    scenario = study.designs["Baseline"] if study else workload(name)
+    scenario = next(iter(study.designs.values())) if study else workload(name)
     detail = "full" if name in {"coastal", "walker35"} else "summary"
     analysis = scenario.analyses["opportunities"]
     record: dict[str, Any] = dict(

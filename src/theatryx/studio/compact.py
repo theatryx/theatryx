@@ -19,14 +19,15 @@ class SourceSummary(ExtendedOutput):
 
 
 def register_summaries(registry: Registry, version: str) -> None:
-    if version == "3":
-        from .engineering import ADVANCED
+    if version in {"3", "4"}:
+        from .engineering import engineering_model
         from .engineering import observe as engineering_observe
 
         registry.register(
             replace(
-                ADVANCED,
-                id=ADVANCED.id + "_summary",
+                engineering_model(version),
+                version=version,
+                id=engineering_model(version).id + "_summary",
                 execute=partial(engineering_observe, summary=True),
             )
         )

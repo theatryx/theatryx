@@ -78,9 +78,13 @@ def main():
                 max(peaks, default=None),
                 flush=True,
             )
-            target = {"walker35": 30, "regional": 120, "regional480": 120, "robustness25": 600}.get(
-                name
-            )
+            target = {
+                "walker35": 30,
+                "regional": 120,
+                "regional480": 120,
+                "regional-both": 120,
+                "robustness25": 600,
+            }.get(name)
             if name != "stress" and (
                 len(elapsed) != args.repeat
                 or len(peaks) != args.repeat

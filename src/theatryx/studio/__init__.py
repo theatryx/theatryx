@@ -28,6 +28,7 @@ from .decisions import (
     replay_variant,
     run_study,
 )
+from .demonstrations import fidelity_study
 from .execution import (
     WORK_LIMIT,
     Cancel,
@@ -47,8 +48,12 @@ from .routes import generate_route
 from .stk import apply_stk, preview_stk
 from .studies import example, examples
 from .variants import campaign, generate
+from .verification import VerificationReport, verify_study
 
 __all__ = [
+    "VerificationReport",
+    "verify_study",
+    "fidelity_study",
     "export_study",
     "examples",
     "DashboardTemplate",
@@ -126,7 +131,7 @@ def scenario_yaml(scenario: Scenario) -> str:
 
 def studio_registry(model_version: str = "1") -> Registry:
     """Register one explicitly selected observation model. Playback stays at version 1."""
-    if model_version not in {"1", "2", "3"}:
+    if model_version not in {"1", "2", "3", "4"}:
         raise MissionError("version_mismatch", "Unknown observation model version")
     try:
         from .footprint import FOOTPRINT
@@ -142,17 +147,37 @@ def studio_registry(model_version: str = "1") -> Registry:
     registry.register(STATE)
     registry.register(ASSESS)
     registry.register(PATH)
-    if model_version == "3":
-        from .engineering import ADVANCED, PROFILE
+    if model_version in {"3", "4"}:
+        from .engineering import PROFILE
         from .performance import OPTICS, RADIO
         from .planning import PLANNER, RESOURCES
 
         registry.register(RADIO)
         registry.register(OPTICS)
-        registry.register(PLANNER)
-        registry.register(RESOURCES)
+        if model_version == "4":
+            registry.register(
+                replace(
+                    PLANNER,
+                    version="2",
+                    assumptions=(
+                        "Variable useful rates integrated over contacts. One active task per platform.",
+                    ),
+                )
+            )
+            registry.register(
+                replace(
+                    RESOURCES,
+                    version="2",
+                    assumptions=("Ideal storage and batteries with opt-in eclipse charging.",),
+                )
+            )
+        else:
+            registry.register(PLANNER)
+            registry.register(RESOURCES)
         registry.register(PROFILE)
-        registry.register(ADVANCED)
+        from .engineering import engineering_model
+
+        registry.register(engineering_model(model_version))
     elif model_version == "2":
         rule = ("Search and sample times jointly bracket event transitions.",)
         registry.register(
@@ -229,7 +254,9 @@ def add_constellation(
     layout = WalkerLayout.model_validate(result["steps"]["layout"]["output"])
     prefix = "fleet_" + hashlib.sha256(name.encode()).hexdigest()[:12]
     data = scenario.model_dump()
-    data["scenario_version"] = "3" if scenario.engineering else "2"
+    data["scenario_version"] = (
+        "4" if data.get("model_version") == "4" else "3" if scenario.engineering else "2"
+    )
     occupied = set().union(
         scenario.facilities,
         scenario.satellites,
@@ -398,7 +425,7 @@ def run_analysis(
                 ports[port] = "inputs." + ref
             steps[key] = Step(
                 package="studio.engineering_observation" + suffix,
-                version="3",
+                version=scenario.model_version,
                 inputs=ports,
                 parameters=analysis.settings.model_dump(),
             )

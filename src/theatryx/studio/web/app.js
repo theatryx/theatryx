@@ -277,7 +277,7 @@ function saveAs() {
   );
 }
 async function apply(d, id) {
-  d.scenario_version = d.engineering ? "3" : "2";
+  d.scenario_version = d.model_version==="4"?"4":d.engineering ? "3" : "2";
   const current = session;
   await api("validate", { scenario: d });
   if (current !== session) return;
@@ -1012,7 +1012,7 @@ $("brand").onclick = (e) => {
   $("home").click();
 };
 $("scenario-edit").onclick = () =>
-  scenarioForm(doc, (v) => apply({ ...(v.model_version==="3"?upgrade(doc):doc), ...v }, selected), false);
+  scenarioForm(doc, (v) => apply({ ...(Number(v.model_version)>=3?upgrade(doc):doc), ...v,...(v.model_version==="4"?{scenario_version:"4"}:{}) }, selected), false);
 $("add-platform").onclick = () =>
   menu("Add platform", [
     ...["aircraft","vessel","vehicle"].map((kind,i)=>[["Aircraft","Maritime vessel","Ground vehicle"][i],"Edit UTC waypoints or generate a route.",()=>routeEditor(doc,newId("mobile"),api,apply,placeFacility,kind)]),

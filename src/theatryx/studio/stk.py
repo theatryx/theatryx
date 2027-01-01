@@ -602,7 +602,9 @@ def apply_stk(
             analyses={},
         )
     )
-    scenario["scenario_version"] = "3" if scenario.get("engineering") else "2"
+    scenario["scenario_version"] = (
+        "4" if scenario.get("model_version") == "4" else "3" if scenario.get("engineering") else "2"
+    )
     occupied = set().union(
         *(scenario[group] for group in ("facilities", "satellites", "sensors", "analyses"))
     )

@@ -1,5 +1,7 @@
 # Theatryx
 
+**Core 0.0.5 development** · [Run engineering verification](docs/FIDELITY.md) on a local installation from this checkout. Compare two image payloads, four regional architectures and optional STK 12 reference data. The latest published version is listed below.
+
 Build a local mission study, change an engineering assumption, and hand a reviewer the inputs and evidence behind the result. Theatryx includes a Python SDK, a command-line interface and Studio, a local browser-based scenario editor.
 
 | Choose | What you can run |

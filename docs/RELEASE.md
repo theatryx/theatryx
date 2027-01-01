@@ -1,12 +1,12 @@
-# Verify Core 0.0.4
+# Verify Core 0.0.5
 
 Run the [development checks](../CONTRIBUTING.md) in an isolated environment. Use an empty output directory for each candidate. From the checkout run
 
 ```shell
 python -m build
 python -m twine check --strict dist/*
-python tests/smoke_dist.py dist/theatryx-0.0.4-py3-none-any.whl
-python tests/smoke_dist.py dist/theatryx-0.0.4.tar.gz
+python tests/smoke_dist.py dist/theatryx-0.0.5-py3-none-any.whl
+python tests/smoke_dist.py dist/theatryx-0.0.5.tar.gz
 ```
 
 The build produces a source distribution and builds the wheel from it. Inspect both inventories and third-party notices. Each smoke test installs outside the checkout, exercises the CLI and reproduces the sampled verdict. For an offline test supply `--wheelhouse PATH`. Install the Studio extra from the wheel in another clean environment and run `python tests/studio_browser.py --python PATH_TO_INSTALLED_PYTHON` with Playwright and Chromium available to the test harness.
@@ -16,7 +16,7 @@ The build produces a source distribution and builds the wheel from it. Inspect b
 Run the installed wheel in five fresh processes per workload. Use a new output path. Record hardware, package identity, all errors, time ranges and peak engine memory. The harness includes final JSON serialization in elapsed time. Each trial must complete within 2 GiB peak resident memory. Median budgets are 30 s for walker35, 120 s for each regional case and 600 s for robustness25. Stress is exploratory. Compare the coastal case and scientific references separately.
 
 ```shell
-python -I verification/scale_suite.py measurements.jsonl coastal walker35 regional regional480 robustness25 stress
+python -I verification/scale_suite.py measurements.jsonl coastal walker35 regional regional480 regional-both robustness25 stress
 ```
 
 ## Workspace acceptance
@@ -27,7 +27,7 @@ Use a disposable library. At 1366×768 and 1920×1080 open View and toggle Explo
 
 Use the same wheel and source archive for every review. Build from a clean checkout with LF text files. Record SHA-256 for both distributions and compare the installed Python files to the checkout. Keep the version, source revision, source fingerprint and archive digest together.
 
-1. For CPython 3.11 through 3.14 on Windows, macOS and Linux, record the system and Python version. Run both smoke tests. Install the Studio wheel in a new environment with `python -m pip install "./dist/theatryx-0.0.4-py3-none-any.whl[studio]"`. Run `python -m pip check`. Confirm `theatryx --version` and that `theatryx.__file__` points inside that environment before running the tests against it.
+1. For CPython 3.11 through 3.14 on Windows, macOS and Linux, record the system and Python version. Run both smoke tests. Install the Studio wheel in a new environment with `python -m pip install "./dist/theatryx-0.0.5-py3-none-any.whl[studio]"`. Run `python -m pip check`. Confirm `theatryx --version` and that `theatryx.__file__` points inside that environment before running the tests against it.
 2. In a separate environment initialize a mission with 0.0.1. Upgrade using the local wheel, validate and rerun the original mission. Expect two visible samples of three. Then add the Studio extra. Keep original libraries and previously exported bundles intact.
 3. On each native desktop use a disposable account with a fresh home directory. Run `theatryx studio --create-launcher DIRECTORY` in the installed environment, using an empty existing directory. Open the generated launcher from the desktop. Confirm the browser connects to loopback, create and save the coastal example, exit with **File → Stop Studio**, relaunch, reopen, rerun offline and stop again. Test both the launcher and the installed [browser workflow](STUDIO.md#dependencies-and-verification). Report failures and unavailable machines separately.
 4. Follow the [comparison and short-pass exercise](STUDIO.md#review-a-comparison-and-refine-an-observation). Compare CLI and SDK outputs, verify the sample and event warnings, and replay the scenario from a saved ZIP in a fresh library. A separate reviewer should repeat the installation and study without coaching. Preserve the historical results and document differences in software and input evidence.
@@ -59,3 +59,8 @@ python tests/studio_browser.py --python PATH_TO_PYTHON --channel msedge --screen
 ```
 
 Keep the log. Inspect failed requests, disconnects and timing separately from the intentional fault cases. Verify the displayed values against the installed examples before updating the website. Include the website revision and build and browser results with every user-facing review. Deploy only after the matching release and separate approval.
+
+
+## Additional 0.0.5 verification
+
+Review [the fidelity reference matrix](../verification/fidelity.md) and run the licensed reference scripts on a Windows host. Measure the upgraded regional-both case separately using the same 120 s median and 2 GiB peak thresholds. Run tests/fidelity_browser.py with --python pointing to the installed Studio interpreter and the separately enabled processing example. Verify both readiness margins, contact discrepancies, explicit exclusions, original study hashes and exported evidence. A successful installation alone does not establish numerical agreement.

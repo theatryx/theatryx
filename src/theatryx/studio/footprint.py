@@ -61,8 +61,10 @@ def footprint(inputs: ViewInputs, _: NoParameters) -> Outline:
     else:
         if max(angles) >= np.pi / 2:
             raise ValueError("Rectangular half-angles must be below 90 degrees")
-        rays = axis + (c * x * np.tan(angles[0]) + s * y * np.tan(angles[1])) / np.maximum(
-            abs(c), abs(s)
+        rays = np.asarray(
+            axis
+            + (c * x * np.tan(angles[0]) + s * y * np.tan(angles[1])) / np.maximum(abs(c), abs(s)),
+            dtype=float,
         )
     d = rays / axes
     a = np.sum(d * d, axis=1)

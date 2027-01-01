@@ -28,7 +28,15 @@ def _parser() -> argparse.ArgumentParser:
         "--no-browser", action="store_true", help="Print the URL without opening it"
     )
     study = commands.add_parser("study", help="Run a study file or built-in example")
-    for cmd in (studio, study):
+    verify = commands.add_parser(
+        "verify", help="Check numerical convergence and optional local STK agreement"
+    )
+    verify.add_argument("snapshot", type=Path)
+    verify.add_argument(
+        "--stk", action="store_true", help="Start a separate licensed local STK Desktop 12 session"
+    )
+    verify.add_argument("--out", type=Path, required=True)
+    for cmd in (studio, study, verify):
         cmd.add_argument(
             "--enable-model",
             action="append",
@@ -161,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     registry = builtin_registry()
     result: object
     try:
-        if args.command in ("study", "studio"):
+        if args.command in ("study", "studio", "verify"):
             from .studio.extensions import load_models
 
             if args.command == "studio" and args.create_launcher and args.enable_model:
@@ -179,6 +187,19 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             serve(args.library, args.port, open_browser=not args.no_browser, models=models)
             return 0
+        elif args.command == "verify":
+            from .studio import StudyResult, verify_study
+
+            saved = StudyResult.model_validate_json(args.snapshot.read_bytes())
+            verified = verify_study(saved, models=models, stk=args.stk)
+            with args.out.open("xb") as stream:
+                stream.write(verified.model_dump_json(indent=2).encode())
+            result = {
+                "created": str(args.out),
+                "status": verified.status,
+                "recommendation": verified.recommendation,
+                "issues": verified.issues,
+            }
         elif args.command == "study":
             from .studio import Study, example_study, run_study
 

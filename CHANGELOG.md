@@ -1,5 +1,11 @@
 # Changes
 
+## 0.0.5 · in development
+
+- Opt in to scenario and observation model 4 for J2 mean-element propagation, projected imaging, eclipse-aware energy and stepped contact rates.
+- Inspect convergence, import local STK 12 comparisons and export verification data. A changed verdict, event count or ranking withholds the recommendation.
+- Reproduce Image to analyst deadline and four Regional mission sizing configurations using the SDK, CLI or Studio. Existing recipes retain their selected versions.
+
 ## 0.0.4
 
 - Enable a trusted installed post-delivery model per session and configure it in Studio. A standalone ground-processing example ships in source.

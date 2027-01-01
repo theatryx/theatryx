@@ -31,6 +31,8 @@ LABELS = {
     "tasks": "Scheduled tasks",
     "rejections": "Rejected requests",
     "resources": "Battery and storage",
+    "verification": "Engineering convergence",
+    "residuals": "Reference residuals",
     "delivery": "Data delivery",
     "campaign": "Campaign variants",
     "requirements": "Requirement assessment",
@@ -156,6 +158,11 @@ def datasets(c: Case, requested: str = "") -> dict[str, list[Row]]:
     ds: dict[str, list[Row]] = {k: [] for k in LABELS}
     if not r:
         return ds
+    for key, source in (("verification", "verification_rows"), ("residuals", "residual_rows")):
+        if source in c._checks_data:
+            ds[key] = c._checks_data[source]
+        else:
+            ds.pop(key, None)
     s = r["scenario"]
     span = s["analyses"][r["analysis_id"]]["interval"] or s["interval"]
     for target, v in r["coverage"]["steps"]["coverage"]["output"]["targets"].items():
@@ -230,9 +237,12 @@ def datasets(c: Case, requested: str = "") -> dict[str, list[Row]]:
                     row["storage_percent"] = 100 * t["storage_mb"] / storage["capacity_mb"]
                 if power:
                     elapsed = time_delta(span["start"], t["time"])
-                    row["generation_w"] = next(
-                        (w for x, w in reversed(power["generation_profile"]) if x <= elapsed),
-                        power["generation_w"],
+                    row["generation_w"] = t.get(
+                        "generation_w",
+                        next(
+                            (w for x, w in reversed(power["generation_profile"]) if x <= elapsed),
+                            power["generation_w"],
+                        ),
                     )
                     row["load_w"] = power["idle_w"] + sum(
                         (s["engineering"]["sensors"].get(z["sensor"]) or {}).get("active_w", 0)

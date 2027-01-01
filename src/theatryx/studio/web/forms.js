@@ -143,11 +143,11 @@ export function scenarioForm(doc, apply, isNew) {
     nameInput(doc.name) + intervalFields(doc.interval) +
       '<label class="field">Observation model<select name="model_version">' +
       '<option value="1">1 · Search grid only</option>' +
-      '<option value="2">2 · Search and sample grids</option>' + (isNew?"":'<option value="3">3 · Engineering constraints</option>') + '</select></label>' +
+      '<option value="2">2 · Search and sample grids</option>' + (isNew?"":'<option value="3">3 · Engineering constraints</option><option value="4">4 · Engineering fidelity</option>') + '</select></label>' +
       "<small>Model 2 searches at sample times too. Model 3 adds engineering inputs and moving platforms. All finite grids may miss short events. Use a copy when upgrading.</small>",
     isNew ? "Create scenario" : "Apply changes",
     (f) => apply({ name: readName(f), interval: readInterval(f), model_version: f.get("model_version") }),
-    (root) => { root.elements.model_version.value = doc.model_version; if(doc.engineering) for(const option of root.elements.model_version.options)option.disabled=option.value!=="3"; },
+    (root) => { root.elements.model_version.value = doc.model_version; if(doc.engineering) for(const option of root.elements.model_version.options)option.disabled=Number(option.value)<Number(doc.model_version); },
   );
 }
 export function facilityForm(old, apply, place, show = modal) {
@@ -254,6 +254,7 @@ export function satelliteForm(old, interval, apply, show = modal) {
       apply({
         name: readName(f),
         orbit: {
+          ...(o.propagator?{propagator:o.propagator}:{}),
           frame: "GCRS",
           epoch: utc(f.get("epoch")),
           semimajor_axis_km:

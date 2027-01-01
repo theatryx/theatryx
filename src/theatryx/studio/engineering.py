@@ -10,6 +10,7 @@ from astropy import units as u
 from astropy.coordinates import get_sun
 from astropy.time import Time
 from numpy.typing import NDArray
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from ..contracts import Capability, Contract, NoParameters
 from ..packages import A_M, E2
@@ -64,6 +65,14 @@ class Output(Contract):
     orientation_sha256: list[str]
     motion_version: str = "1"
     performance_models: dict[str, str]
+    rate_segments: list[tuple[float, float, float]] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def portable(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.rate_segments:
+            data.pop("rate_segments", None)
+        return data
 
 
 def bindings(s: Scenario, sid: str, target: str) -> dict[str, Any]:
@@ -231,7 +240,7 @@ PROFILE = Capability(
 )
 
 
-def illumination(t: Vector, interval: Interval, target: Pose) -> Vector:
+def solar_vector(t: Vector, interval: Interval) -> Vector:
     table, _ = earth_data()
     times = Time(interval.start, scale="utc") + t * u.s
     dut, status = table.ut1_utc(times, return_status=True)
@@ -247,7 +256,13 @@ def illumination(t: Vector, interval: Interval, target: Pose) -> Vector:
         xp.to_value("rad"),
         yp.to_value("rad"),
     )
-    sun = np.einsum("nij,jn->ni", rot, get_sun(times).cartesian.xyz.to_value("m"))
+    return np.asarray(
+        np.einsum("nij,jn->ni", rot, get_sun(times).cartesian.xyz.to_value("m")), dtype=float
+    )
+
+
+def illumination(t: Vector, interval: Interval, target: Pose) -> Vector:
+    sun = solar_vector(t, interval)
     return np.asarray(
         np.degrees(np.arcsin(np.clip(dot(unit(sun - target.pos), target.up), -1, 1))), dtype=float
     )
@@ -371,6 +386,27 @@ def observe(inputs: Inputs, params: Settings, *, summary: bool = False) -> Outpu
                 margins["tracking_deg_s"] = sensor.tracking_deg_s - metrics["tracking_deg_s"]
             if camera:
                 metrics.update(optical_values(camera, dist, rate))
+                if camera.ground_projection:
+                    from .fidelity import projection
+
+                    if not isinstance(b.body, Facility):
+                        raise ValueError("Ground projection requires a terrestrial target")
+                    horizontal_axis = -np.sin(bearing) * p.first + np.cos(bearing) * p.second
+                    if m.rectangle:
+                        rot = math.radians(m.rectangle.roll_deg)
+                        horizontal_axis = math.cos(rot) * horizontal_axis + math.sin(rot) * (
+                            -np.sin(tilt) * p.up + np.cos(tilt) * horizontal
+                        )
+                    metrics.update(
+                        projection(
+                            src.pos, d if m.mode == "tracking" else axis, horizontal_axis, camera
+                        )
+                    )
+                    margins["ground_intersection"] = metrics["ground_valid"] - 0.5
+                    if camera.max_ground_m:
+                        margins["ground_m"] = camera.max_ground_m - np.maximum(
+                            metrics["ground_x_m"], metrics["ground_y_m"]
+                        )
                 if camera.max_smear_px:
                     margins["smear_px"] = camera.max_smear_px - metrics["uncompensated_smear_px"]
                 if camera.min_sun_deg is not None:
@@ -387,6 +423,10 @@ def observe(inputs: Inputs, params: Settings, *, summary: bool = False) -> Outpu
         if radio:
             metrics.update(radio_values(radio, np.maximum(dist, 1.0e-6), metrics["off_axis_deg"]))
             margins["link_db"] = metrics["link_margin_db"]
+            if radio.rate_table:
+                table = np.array(radio.rate_table)
+                idx = np.searchsorted(table[:, 0], metrics["link_margin_db"], side="right")
+                metrics["useful_mbps"] = np.r_[0, table[:, 1]][idx]
         return metrics, margins, geometric
 
     times = grid(duration, params.sample_step_s)
@@ -465,6 +505,28 @@ def observe(inputs: Inputs, params: Settings, *, summary: bool = False) -> Outpu
                 allowed.append((left, right))
     dwell = max(sensor.dwell_s, camera.exposure_ms / 1000 if camera else 0.0)
     usable = windows([(left, right) for left, right in allowed if right - left >= dwell])
+    segments: list[tuple[float, float, float]] = []
+    if radio and radio.rate_table:
+        for left, right in allowed:
+            if right - left < dwell:
+                continue
+            points = np.r_[left, checks[(checks > left) & (checks < right)], right]
+            levels = evaluate(points)[0]["link_margin_db"]
+            edges = [left, right]
+            for threshold, _ in radio.rate_table[1:]:
+                flags = levels >= threshold
+                idx = np.flatnonzero(flags[1:] != flags[:-1])
+                if not len(idx):
+                    continue
+                lo, hi = points[idx], points[idx + 1]
+                while np.max(hi - lo) > params.tolerance_s:
+                    mid = (lo + hi) * 0.5
+                    same = (evaluate(mid)[0]["link_margin_db"] >= threshold) == flags[idx]
+                    lo, hi = np.where(same, mid, lo), np.where(same, hi, mid)
+                edges.extend(((lo + hi) * 0.5).tolist())
+            x = np.unique(edges)
+            rates = evaluate((x[1:] + x[:-1]) * 0.5)[0]["useful_mbps"]
+            segments.extend(zip(x[:-1].tolist(), x[1:].tolist(), rates.tolist(), strict=True))
     if summary:
         times = times[:0]
         metrics: dict[str, Vector] = {}
@@ -505,11 +567,28 @@ def observe(inputs: Inputs, params: Settings, *, summary: bool = False) -> Outpu
         samples=samples,
         windows=usable,
         geometric_windows=geometry,
-        capacity_mb=sum(w.duration_s for w in usable) * radio.rate_mbps / 8 if radio else None,
+        rate_segments=segments,
+        motion_version="2"
+        if any(
+            isinstance(x.body, Satellite) and getattr(x.body.orbit, "propagator", None)
+            for x in (a, b)
+        )
+        else "1",
+        capacity_mb=sum((hi - lo) * rate / 8 for lo, hi, rate in segments)
+        if radio and radio.rate_table
+        else sum(w.duration_s for w in usable) * radio.rate_mbps / 8
+        if radio
+        else None,
         performance_models={
-            k.id: k.version
-            for k, enabled in ((RADIO, radio is not None), (OPTICS, camera is not None))
-            if enabled
+            **({"studio.ground_sampling": "1"} if camera and camera.ground_projection else {}),
+            **({"studio.margin_rate": "1"} if radio and radio.rate_table else {}),
+            **(
+                {
+                    k.id: k.version
+                    for k, enabled in ((RADIO, radio is not None), (OPTICS, camera is not None))
+                    if enabled
+                }
+            ),
         },
         orientation_sha256=sorted({p.digest for p in (a, b) if p.digest}),
     )
@@ -533,3 +612,26 @@ ADVANCED = Capability(
     dependencies=DEPS + ("sgp4",),
     license_expression="Apache-2.0",
 )
+
+
+def engineering_model(version: str) -> Capability[Any, Any, Any]:
+    from dataclasses import replace
+
+    if version == "3":
+        return ADVANCED
+    return replace(
+        ADVANCED,
+        version="4",
+        assumptions=ADVANCED.assumptions
+        + (
+            "Optional secular J2 mean elements, ellipsoid detector projection and stepped useful link rates.",
+        ),
+        limitations=(
+            "Finite search grids can miss events. No terrain, atmosphere, drag, optical response or interference.",
+        ),
+        verification=(
+            "docs/FIDELITY.md",
+            "tests/test_fidelity.py",
+            "tests/test_verification_api.py",
+        ),
+    )

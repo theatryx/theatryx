@@ -2,7 +2,7 @@ import { $, esc, modal } from "./forms.js";
 
 export function upgrade(doc){
   const d=structuredClone(doc);
-  d.model_version=d.scenario_version="3";
+  d.model_version=d.scenario_version=doc.model_version==="4"?"4":"3";
   d.engineering ??= {};
   for(const k of ["platforms","sensors","requests"]) d.engineering[k] ??= {};
   return d;
@@ -37,7 +37,7 @@ const sampleSettings={
   camera:{focal_mm:50,pixel_um:5,width_px:6000,height_px:4000,exposure_ms:.1},
   link:{frequency_mhz:2200,tx_dbm:40,tx_gain_dbi:15,rx_gain_dbi:30,loss_db:3,threshold_dbm:-110,rate_mbps:5},
 };
-const warning='<p class="info">Applying enables scenario and observation version 3 for this copy. Blank limits are disabled. All times are UTC ending in Z.</p>';
+const warning='<p class="info">Applying enables engineering settings. Selecting J2, projection, eclipse or rate tables upgrades this copy to model 4. Blank limits are disabled. All times are UTC ending in Z.</p>';
 function fileRow(name){
   return '<label class="field span">Load headerless CSV<input type="file" accept=".csv,.txt" data-load="'+name+'"></label>';
 }
@@ -54,11 +54,12 @@ export function properties(doc,id,save){
   const additional=sensor?
     '<p>Load synthetic values into a section and review before applying.</p><button type="button" id="sample-camera">Optical example</button> <button type="button" id="sample-link">Radio example</button>'+
     section("Observation constraints",fieldGroup(obj,instrument),true)+
-    section("Optical detector",'<small class="span">Fill the first five fields to derive the field of view. Clear all to restore manual geometry.</small>'+fieldGroup(obj.optics,optics)+'<output class="span" id="derived"></output>',!!obj.optics)+
-    section("Radio link",fieldGroup(obj.radio,radio)+table("pattern","Antenna pattern · off-axis °, attenuation dB",obj.radio?.pattern),!!obj.radio):
+    section("Optical detector",'<small class="span">Fill the first five fields to derive the field of view. Clear all to restore manual geometry.</small>'+fieldGroup(obj.optics,optics)+select("ground_projection","Ground projection",[["off","Off"],["on","WGS 84"]],obj.optics?.ground_projection?"on":"off")+input("max_ground_m","Worst ground sample limit (m)",obj.optics?.max_ground_m??"")+'<output class="span" id="derived"></output>',!!obj.optics)+
+    section("Radio link",fieldGroup(obj.radio,radio)+table("rate_table","Minimum margin (dB), useful rate (Mbit/s). Start at 0 dB",obj.radio?.rate_table)+table("pattern","Antenna pattern · off-axis °, attenuation dB",obj.radio?.pattern),!!obj.radio):
     section("Attitude and maneuvers",fieldGroup(obj,maneuver)+table("attitude","Attitude · UTC, roll °, pitch °, yaw °",obj.attitude,angles)+fileRow("attitude"),true)+
     (site?section("Directional mask",table("horizon","Azimuth °, minimum elevation ° · in ascending order",obj.horizon),!!obj.horizon?.length):"")+
-    section("Resources",fieldGroup(obj.power,power)+table("generation_profile","Generation steps · seconds into analysis, watts",obj.power?.generation_profile)+fieldGroup(obj.storage,storage),!!(obj.power||obj.storage));
+    (d.satellites[id]?.orbit?.semimajor_axis_km?section("Orbit dynamics",select("propagator","Propagation",[["","Two-body"],["j2","Secular J2 / mean elements"]],d.satellites[id].orbit.propagator||""),true):"")+
+    section("Resources",fieldGroup(obj.power,power)+(!site?select("eclipse","Solar generation",[["off","As supplied"],["on","Scale by illuminated fraction"]],obj.power?.eclipse?"on":"off"):"")+table("generation_profile","Generation steps · seconds into analysis, watts",obj.power?.generation_profile)+fieldGroup(obj.storage,storage),!!(obj.power||obj.storage));
   modal("Engineering · "+title,warning+additional+section("Operating windows",table("available","Start UTC, end UTC · empty means always available",obj.available,period),!!obj.available?.length),
     "Apply engineering settings",async f=>{
       const v={...obj,...fields(f,sensor?instrument:maneuver),available:readTable(f,"available",period)};
@@ -67,12 +68,23 @@ export function properties(doc,id,save){
         const part=fields(f,keys);
         if(k==="radio"&&f.get("pattern").trim())part.pattern=readTable(f,"pattern");
         if(k==="power"&&f.get("generation_profile").trim())part.generation_profile=readTable(f,"generation_profile");
+        if(k==="radio"&&f.get("rate_table")?.trim())part.rate_table=readTable(f,"rate_table");
+        if(k==="optics"&&f.get("ground_projection")==="on"){
+          part.ground_projection=true;
+          if(f.get("max_ground_m"))part.max_ground_m=Number(f.get("max_ground_m"));
+        }
+        if(k==="power"&&f.get("eclipse")==="on")part.eclipse=true;
+        if(part.eclipse||part.ground_projection||part.rate_table)d.model_version=d.scenario_version="4";
         if(Object.keys(part).length)v[k]=part;
         else delete v[k];
       }
       if(!sensor){
         v.attitude=readTable(f,"attitude",angles);
         if(site)v.horizon=readTable(f,"horizon");
+      }
+      if(f.has("propagator")){
+        if(f.get("propagator")){d.satellites[id].orbit.propagator="j2";d.model_version=d.scenario_version="4"}
+        else delete d.satellites[id].orbit.propagator;
       }
       group[id]=v;
       await save(d,id);

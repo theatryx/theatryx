@@ -225,6 +225,12 @@ def orbit_evidence(
 ) -> dict[str, Any]:
     """Describe the executed branch and UTC calendar offsets, not an accuracy estimate."""
     if isinstance(orbit, Orbit):
+        if orbit.propagator:
+            return {
+                "model": "Secular J2",
+                "basis": "First-order mean elements in GCRS with WGS 84 GM.",
+                "limits": "No short-period terms, drag or third-body forces.",
+            }
         return {
             "model": "Two-body design orbit",
             "basis": "Unperturbed GCRS two-body motion with WGS 84 GM and IAU 2006/2000A rotation to ITRS.",

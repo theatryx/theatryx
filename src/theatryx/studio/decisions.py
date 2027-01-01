@@ -6,7 +6,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal, Self
 
-from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
+from pydantic import (
+    Field,
+    PrivateAttr,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from ..contracts import Capability, Contract, NoParameters
 from .execution import STUDY_LIMIT, Detail, Progress, execution, silent
@@ -120,6 +126,7 @@ class Study(Contract):
 
 
 class Case(Contract):
+    _checks_data: Row = PrivateAttr(default_factory=dict)
     model_results: dict[str, ModelResult] = Field(default_factory=dict)
 
     @model_serializer(mode="wrap")
@@ -341,6 +348,7 @@ def run_study(
     detail: Detail = "full",
     progress: Progress = silent,
     models: ModelRegistry | None = None,
+    _refine: bool = False,
 ) -> StudyResult:
     from . import campaign, plan, run_analysis
     from .reports import compare_runs
@@ -349,13 +357,19 @@ def run_study(
     study = Study.model_validate(study.model_dump())
     models = models or ModelRegistry()
     models.check(study.models)
-    estimate_study(study, detail)
+    if not _refine:
+        estimate_study(study, detail)
     cases: list[Case] = []
     ranks: dict[tuple[float, ...], list[str]] = {}
     for name, s in study.designs.items():
         if cancel():
             raise ValueError("Study cancelled")
-        r = run_analysis(s, study.analysis, cancel=cancel, progress=progress, detail=detail)
+        if _refine:
+            from .verification import refined_analysis
+
+            r = refined_analysis(s, study.analysis, cancel, progress, detail)
+        else:
+            r = run_analysis(s, study.analysis, cancel=cancel, progress=progress, detail=detail)
         schedule = (
             plan(r, study.goal, cancel=cancel, progress=progress)
             if s.engineering and s.engineering.requests
@@ -423,6 +437,10 @@ def run_study(
 
 
 def example_study(key: str) -> Study:
+    if key == "image" or key.startswith("regional-"):
+        from .demonstrations import fidelity_study
+
+        return fidelity_study(key)
     a, b = example(key), example(key, True)
     meta = next(x for x in examples() if x["id"] == key)
     reqs = []

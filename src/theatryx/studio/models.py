@@ -33,6 +33,16 @@ class Interval(Contract):
 
 
 class Orbit(Contract):
+    propagator: Literal["j2"] | None = None
+
+    @model_serializer(mode="wrap")
+    def portable(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for key in ["propagator"]:
+            if not data.get(key):
+                data.pop(key, None)
+        return data
+
     frame: Literal["GCRS"]
     epoch: UtcTime
     semimajor_axis_km: float = Field(gt=0)
@@ -206,6 +216,16 @@ class Attitude(Contract):
 
 
 class Power(Contract):
+    eclipse: bool = False
+
+    @model_serializer(mode="wrap")
+    def portable(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for key in ["eclipse"]:
+            if not data.get(key):
+                data.pop(key, None)
+        return data
+
     capacity_wh: Positive
     initial_wh: Nonnegative
     reserve_wh: Nonnegative
@@ -290,6 +310,17 @@ class PlatformProfile(Contract):
 
 
 class Optics(Contract):
+    ground_projection: bool = False
+    max_ground_m: Positive | None = None
+
+    @model_serializer(mode="wrap")
+    def portable(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for key in ["ground_projection", "max_ground_m"]:
+            if not data.get(key):
+                data.pop(key, None)
+        return data
+
     focal_mm: Positive
     pixel_um: Positive
     width_px: int = Field(gt=0)
@@ -300,6 +331,16 @@ class Optics(Contract):
 
 
 class Radio(Contract):
+    rate_table: list[list[float]] = Field(default_factory=list, max_length=64)
+
+    @model_serializer(mode="wrap")
+    def portable(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for key in ["rate_table"]:
+            if not data.get(key):
+                data.pop(key, None)
+        return data
+
     frequency_mhz: Positive
     tx_dbm: float
     tx_gain_dbi: float
@@ -311,6 +352,14 @@ class Radio(Contract):
 
     @model_validator(mode="after")
     def curve(self) -> Self:
+        check_curve(self.rate_table)
+        if self.rate_table and (
+            self.rate_table[0][0] != 0
+            or any(rate <= 0 or rate > self.rate_mbps for _, rate in self.rate_table)
+        ):
+            raise ValueError(
+                "Start margin table at 0 dB with positive rates up to the nominal rate"
+            )
         check_curve(self.pattern, 180)
         return self
 
@@ -365,8 +414,8 @@ class Engineering(Contract):
 
 
 class Scenario(Contract):
-    scenario_version: Literal["1", "2", "3"]
-    model_version: Literal["1", "2", "3"]
+    scenario_version: Literal["1", "2", "3", "4"]
+    model_version: Literal["1", "2", "3", "4"]
     engineering: Engineering | None = None
     name: Label
     interval: Interval
@@ -390,13 +439,44 @@ class Scenario(Contract):
         ids = [*self.facilities, *self.satellites, *self.sensors, *self.analyses]
         if len(set(ids)) != len(ids):
             raise ValueError("Object IDs must be unique across the scenario")
-        advanced = self.scenario_version == "3"
-        if advanced != (self.model_version == "3") or advanced != (self.engineering is not None):
+        advanced = self.scenario_version in ("3", "4")
+        if (
+            (self.scenario_version == "4") != (self.model_version == "4")
+            or advanced != (self.model_version in ("3", "4"))
+            or advanced != (self.engineering is not None)
+        ):
             raise ValueError(
                 "Engineering inputs require scenario format 3 and observation model 3 together"
             )
+        v4 = self.model_version == "4"
+        if not v4 and any(
+            isinstance(s.orbit, Orbit) and s.orbit.propagator for s in self.satellites.values()
+        ):
+            raise ValueError("J2 propagation requires model 4")
         if self.engineering:
             e = self.engineering
+            for inst in e.sensors.values():
+                if inst.optics and inst.optics.max_ground_m and not inst.optics.ground_projection:
+                    raise ValueError("Enable ground projection for a ground sample limit")
+                if not v4 and (
+                    (inst.radio and inst.radio.rate_table)
+                    or (inst.optics and inst.optics.ground_projection)
+                ):
+                    raise ValueError("Variable rate and projected imaging require model 4")
+            for key, profile in e.platforms.items():
+                if (
+                    profile.power
+                    and profile.power.eclipse
+                    and (
+                        not v4
+                        or key not in self.satellites
+                        or profile.power.generation_profile
+                        or self.earth_orientation
+                    )
+                ):
+                    raise ValueError(
+                        "Eclipse generation requires model 4 spacecraft, installed Earth orientation and no generation profile"
+                    )
             if not e.platforms.keys() <= platforms or not e.sensors.keys() <= self.sensors.keys():
                 raise ValueError("Unknown engineering platform or sensor")
             for pid, p in e.platforms.items():

@@ -241,8 +241,75 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
         if row is None:
             raise ValueError("Unknown study snapshot")
     result = StudyResult.model_validate_json(zlib.decompress(row[0]))
-    if op == "open":
-        return summary(result, key)
+    if op == "snapshot":
+        return "application/json", result.model_dump_json().encode()
+    from .verification import VerificationReport, verify_study
+
+    verified = None
+    if op == "verify":
+        with active_job(data) as task:
+            verified = verify_study(
+                result, models=lib.models, cancel=task.event.is_set, progress=task.progress
+            )
+            task.check()
+    if op == "attach":
+        verified = VerificationReport.model_validate(data["report"])
+        if not verified.applies_to(result):
+            raise ValueError("Verification report belongs to a different snapshot")
+    with closing(sqlite3.connect(lib.db)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS engineering_checks(id TEXT PRIMARY KEY, evidence BLOB, origin TEXT)"
+        )
+        if verified:
+            db.execute(
+                "INSERT OR REPLACE INTO engineering_checks VALUES (?,?,?)",
+                (
+                    key,
+                    zlib.compress(verified.model_dump_json().encode()),
+                    "imported" if op == "attach" else "local",
+                ),
+            )
+        entry = db.execute(
+            "SELECT evidence,origin FROM engineering_checks WHERE id=?", (key,)
+        ).fetchone()
+    if entry:
+        verified = VerificationReport.model_validate_json(zlib.decompress(entry[0]))
+        if not verified.applies_to(result):
+            raise ValueError("Saved verification is stale")
+        for c in result.cases:
+            c._checks_data["report"] = verified.model_dump()
+            c._checks_data["verification_rows"] = [
+                {
+                    **{
+                        k: v
+                        for k, v in record.items()
+                        if k not in ("pair_counts", "checks", "completed")
+                    },
+                    "requirement": check.get("name"),
+                    "margin": check.get("margin"),
+                    "unit": check.get("unit"),
+                    "verdict": check.get("status"),
+                }
+                for record in verified.convergence
+                if record["design"] == c.name
+                for check in (record["checks"] or [{}])
+            ]
+            c._checks_data["residual_rows"] = [
+                dict(quantity=r["quantity"], elapsed_s=t, residual=value, tolerance=r["tolerance"])
+                for r in verified.references
+                if r["quantity"].startswith(c.name + " / ")
+                for t, value in r["residuals"]
+            ]
+    if op in ("open", "verify", "attach"):
+        response = summary(result, key)
+        if verified:
+            response.update(verification=verified.model_dump(), origin=entry[1])
+            if verified.status != "verified":
+                response.update(
+                    conclusion="Recommendation withheld. Inspect Engineering Verification.",
+                    ranking=[],
+                )
+        return response
     if op == "plots":
         panels = data["panels"]
         if not isinstance(panels, list) or len(panels) > 32:

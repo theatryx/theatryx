@@ -128,6 +128,8 @@ def export_study(
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("study.json", result.model_dump_json())
+            if "report" in c._checks_data:
+                archive.writestr("verification.json", json.dumps(c._checks_data["report"]))
             for suffix in ("csv", "json", "html"):
                 archive.writestr("selection." + suffix, export_study(result, suffix, q, case, y))
             for i, _ in enumerate(result.cases):

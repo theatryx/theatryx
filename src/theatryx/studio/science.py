@@ -78,6 +78,8 @@ class Ephemeris:
         node, inc, peri = np.radians(
             [orbit.ascending_node_deg, orbit.inclination_deg, orbit.argument_of_periapsis_deg]
         )
+        self.elements = node, inc, peri
+        self.j2 = orbit.propagator == "j2"
         line = np.array([np.cos(node), np.sin(node), 0])
         transverse = np.array(
             [-np.sin(node) * np.cos(inc), np.cos(node) * np.cos(inc), np.sin(inc)]
@@ -95,9 +97,28 @@ class Ephemeris:
         )
 
     def _state(self, seconds: Vector) -> tuple[Vector, Vector, Vector]:
-        mean = (self.mean + math.sqrt(GM / self.a**3) * (self.epoch_offset + seconds) + np.pi) % (
-            2 * np.pi
-        ) - np.pi
+        inertial, _, normals = self.inertial(seconds)
+        return self.terrestrial(seconds, inertial, normals)
+
+    def inertial(self, seconds: Vector) -> tuple[Vector, Vector, Vector]:
+        n = math.sqrt(GM / self.a**3)
+        dt = self.epoch_offset + seconds
+        p, q, normals = self.p, self.q, self.normal
+        if self.j2:
+            from .fidelity import j2_rates
+
+            node, inc, peri = self.elements
+            rn, rp, n = j2_rates(self.a, self.e, inc)
+            r = node + rn * dt
+            w = peri + rp * dt
+            line = np.column_stack((np.cos(r), np.sin(r), np.zeros_like(r)))
+            side = np.column_stack(
+                (-np.sin(r) * np.cos(inc), np.cos(r) * np.cos(inc), np.full_like(r, np.sin(inc)))
+            )
+            p = np.cos(w)[:, None] * line + np.sin(w)[:, None] * side
+            q = -np.sin(w)[:, None] * line + np.cos(w)[:, None] * side
+            normals = np.cross(line, side)
+        mean = (self.mean + n * dt + np.pi) % (2 * np.pi) - np.pi
         anomaly = mean.copy() if self.e < 0.8 else np.where(mean >= 0, np.pi, -np.pi)
         for _ in range(30):
             delta = (anomaly - self.e * np.sin(anomaly) - mean) / (1 - self.e * np.cos(anomaly))
@@ -107,9 +128,18 @@ class Ephemeris:
         else:
             raise ValueError("Kepler equation failed to converge")
         inertial = self.a * (
-            (np.cos(anomaly) - self.e)[:, None] * self.p
-            + (math.sqrt(1 - self.e**2) * np.sin(anomaly))[:, None] * self.q
+            (np.cos(anomaly) - self.e)[:, None] * p
+            + (math.sqrt(1 - self.e**2) * np.sin(anomaly))[:, None] * q
         )
+        speed = math.sqrt(GM / self.a) / (1 - self.e * np.cos(anomaly))
+        velocity = speed[:, None] * (
+            -np.sin(anomaly)[:, None] * p + math.sqrt(1 - self.e**2) * np.cos(anomaly)[:, None] * q
+        )
+        return inertial, velocity, normals
+
+    def terrestrial(
+        self, seconds: Vector, inertial: Vector, normals: Vector
+    ) -> tuple[Vector, Vector, Vector]:
         # Retain the table alongside its rotations so its identity cannot be recycled.
         _, rotation = reuse(
             (
@@ -124,7 +154,9 @@ class Ephemeris:
             lambda: (self.table, self._rotation(seconds)),
         )
         position = np.einsum("nij,nj->ni", rotation, inertial)
-        normal = rotation @ self.normal
+        normal = (
+            rotation @ normals if normals.ndim == 1 else np.einsum("nij,nj->ni", rotation, normals)
+        )
         radial = position / np.linalg.norm(position, axis=1)[:, None]
         return position, np.cross(normal, radial), normal
 

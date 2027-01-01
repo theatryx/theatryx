@@ -7,11 +7,13 @@ from functools import lru_cache
 from typing import Any, Literal
 
 import numpy as np
+from pydantic import Field
 
 from ..contracts import Capability, Contract, NoParameters
 from ..mission import Step
 from .engineering import Endpoint, Motion, bindings, dot
 from .execution import checkpoint
+from .fidelity import light_profile, transfer
 from .models import Instrument, Interval, PlatformProfile, Scenario
 from .routes import time_delta
 from .science import DEPS, Vector
@@ -21,6 +23,7 @@ class Contact(Contract):
     sensor: str
     target: str
     windows: list[Interval]
+    rate_segments: list[list[float]] = Field(default_factory=list)
 
 
 class Opportunities(Contract):
@@ -91,7 +94,16 @@ class Ledger(Contract):
     trace: dict[str, list[dict[str, Any]]]
 
 
-def resources(inputs: ResourceInputs, _: NoParameters) -> Ledger:
+def resources(
+    inputs: ResourceInputs,
+    _: NoParameters,
+    *,
+    rate_curves: dict[tuple[str, str], list[tuple[float, float, float]]] | None = None,
+    candidate: str | None = None,
+    sunlight_cache: dict[str, list[tuple[float, float, float]]] | None = None,
+) -> Ledger:
+    if sunlight_cache is None:
+        sunlight_cache = {}
     e = inputs.study.engineering
     if e is None:
         raise ValueError("Resource accounting requires engineering profiles")
@@ -123,6 +135,8 @@ def resources(inputs: ResourceInputs, _: NoParameters) -> Ledger:
 
     trace: dict[str, list[dict[str, Any]]] = {}
     for pid in sorted({z.platform for z in rows} | set(e.platforms)):
+        if candidate and candidate != pid:
+            continue
         p = profiles[pid]
         power, storage = p.power, p.storage
         if not power and not storage:
@@ -132,8 +146,35 @@ def resources(inputs: ResourceInputs, _: NoParameters) -> Ledger:
         used = storage.initial_mb if storage else 0.0
         solar = power.generation_w if power else 0.0
         changes = {t: w for t, w in power.generation_profile} if power else {}
+        illumination: dict[float, float] = {}
+        if power and power.eclipse:
+            settings = next(
+                (
+                    x.settings
+                    for x in inputs.study.analyses.values()
+                    if (x.interval or inputs.study.interval) == span
+                ),
+                None,
+            )
+            step = min(20.0, settings.search_step_s) if settings else 20.0
+            body = inputs.study.satellites[pid]
+            if pid not in sunlight_cache:
+                motion = Motion(Endpoint(body=body, profile=p, orientation=None), span)
+                sunlight_cache[pid] = light_profile(motion, span, step)
+            series = sunlight_cache[pid]
+            illumination = {t: f for t, _, f in series}
+            changes = {t: power.generation_w * f for t, f in illumination.items()}
+        curves = rate_curves or {}
+        boundaries = {
+            hi
+            for task in slots
+            if task.transfer
+            for _, hi, _rate in curves.get((task.sensor, task.target), [])
+            if task.begin < hi < task.end
+        }
         marks = (
-            {t for z in slots for t in [z.begin, z.end]}
+            boundaries
+            | {t for z in slots for t in [z.begin, z.end]}
             | {0.0, span.seconds}
             | {t for t in changes if t < span.seconds}
         )
@@ -148,9 +189,16 @@ def resources(inputs: ResourceInputs, _: NoParameters) -> Ledger:
                 if charge < power.reserve_wh - 1.0e-8:
                     return Ledger(failure=f"{pid} battery below reserve at {stamp(t)}", trace={})
             if active and dt > 0:
-                used += (
-                    active.mb * dt / (active.end - active.begin) * (-1 if active.transfer else 1)
-                )
+                curve = curves.get((active.sensor, active.target))
+                if active.transfer and curve:
+                    used -= transfer(curve, prev, t, active.mb)[1]
+                else:
+                    used += (
+                        active.mb
+                        * dt
+                        / (active.end - active.begin)
+                        * (-1 if active.transfer else 1)
+                    )
                 if storage and used < -1.0e-8:
                     return Ledger(
                         failure=f"{pid} transfer exceeds stored volume at {stamp(t)}", trace={}
@@ -165,6 +213,16 @@ def resources(inputs: ResourceInputs, _: NoParameters) -> Ledger:
                     time=stamp(t),
                     battery_wh=charge if power else None,
                     storage_mb=used if storage else None,
+                    **(
+                        {
+                            "generation_w": solar,
+                            "solar_fraction": solar / power.generation_w
+                            if power.generation_w
+                            else 0.0,
+                        }
+                        if illumination and power
+                        else {}
+                    ),
                 )
             )
             prev = t
@@ -207,6 +265,11 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
         (c.sensor, c.target): [(seconds(w.start), seconds(w.end)) for w in c.windows]
         for c in inputs.opportunities.contacts
     }
+    rates = {
+        (c.sensor, c.target): [(a, b, r) for a, b, r in c.rate_segments]
+        for c in inputs.opportunities.contacts
+        if c.rate_segments
+    }
     # Preserve input order for externally supplied, nonchronological contacts.
     endings = {
         pair: ends
@@ -243,9 +306,17 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
         y = pointing(second.sensor, second.target, second.begin)
         return transition(math.degrees(math.acos(float(np.clip(x @ y, -1, 1)))), p)
 
-    def account(rows: list[Slot]) -> tuple[str, dict[str, list[dict[str, Any]]]]:
+    lighting: dict[str, list[tuple[float, float, float]]] = {}
+
+    def account(
+        rows: list[Slot], candidate: str | None = None
+    ) -> tuple[str, dict[str, list[dict[str, Any]]]]:
         ledger = resources(
-            ResourceInputs(study=s, timeline=Timeline(span=span, slots=rows)), NoParameters()
+            ResourceInputs(study=s, timeline=Timeline(span=span, slots=rows)),
+            NoParameters(),
+            candidate=candidate,
+            sunlight_cache=lighting,
+            rate_curves=rates,
         )
         return ledger.failure, ledger.trace
 
@@ -270,7 +341,8 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
         other = [z for z in slots if z.sensor == sid]
         remaining = span.seconds * inst.duty_percent / 100 - sum(z.end - z.begin for z in other)
         dwell = max(inst.dwell_s, inst.optics.exposure_ms / 1000 if inst.optics else 0.0)
-        if length < dwell:
+        curve = rates.get((sid, target)) if rate else None
+        if length < dwell and not curve:
             return None, "Duration shorter than minimum dwell or exposure"
         if remaining < length and not resume:
             return None, "Duty cycle exceeded"
@@ -286,6 +358,24 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
             t = max(earliest, left)
             for _ in range(2 * len(slots) + 12):
                 duration = min(length, limit - t, remaining) if resume else length
+                quantity = None
+                if curve:
+                    stop = min(limit, t + remaining)
+                    if resume:
+                        stop = min(
+                            [stop]
+                            + [
+                                z.begin
+                                for z in slots
+                                if z.begin > t
+                                and (z.platform == pid or (z.transfer and z.target == target))
+                            ]
+                        )
+                    required = length * rate / 8
+                    duration, quantity = transfer(curve, t, stop, required)
+                    if not resume and quantity < required - 1.0e-8:
+                        reason = "Insufficient continuous link capacity"
+                        break
                 if (
                     duration <= 0
                     or duration < dwell
@@ -300,7 +390,9 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
                     platform=pid,
                     begin=t,
                     end=t + duration,
-                    mb=duration * (rate if rate else inst.data_mbps) / 8,
+                    mb=quantity
+                    if quantity is not None
+                    else duration * (rate if rate else inst.data_mbps) / 8,
                     transfer=bool(rate),
                 )
                 busy = next(
@@ -341,7 +433,7 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
                     reason = "Insufficient time to point at the next task"
                     t = after.end
                     continue
-                failure, _ = account([*slots, task])
+                failure, _ = account([*slots, task], pid if s.model_version == "4" else None)
                 if failure:
                     reason = failure
                     break
@@ -449,6 +541,7 @@ def schedule(inputs: ScheduleInputs, policy: Policy) -> Schedule:
     rows = sorted(slots, key=lambda z: (z.begin, z.request))
     acquired = [z for z in rows if not z.transfer]
     return Schedule(
+        resource_model="2" if s.model_version == "4" else "1",
         goal=policy.goal,
         tasks=[dict(**z.model_dump(), start=stamp(z.begin), stop=stamp(z.end)) for z in rows],
         rejected=rejected,
@@ -490,6 +583,11 @@ def plan(report: dict[str, Any], goal: str = "priority") -> dict[str, Any]:
     contacts = [
         {
             **pair,
+            **(
+                {"rate_segments": report["result"]["steps"][key]["output"].get("rate_segments", [])}
+                if study["model_version"] == "4"
+                else {}
+            ),
             "windows": [
                 {"start": w["start"], "end": w["end"]}
                 for w in report["result"]["steps"][key]["output"]["windows"]
@@ -509,11 +607,11 @@ def plan(report: dict[str, Any], goal: str = "priority") -> dict[str, Any]:
         steps={
             "schedule": Step(
                 package=PLANNER.id,
-                version=PLANNER.version,
+                version="2" if study["model_version"] == "4" else PLANNER.version,
                 inputs={k: "inputs." + k for k in inputs},
                 parameters={"goal": goal},
             )
         },
     )
-    result = run(mission, studio_registry("3"))
+    result = run(mission, studio_registry(study["model_version"]))
     return {**result["steps"]["schedule"]["output"], "evidence": result}
