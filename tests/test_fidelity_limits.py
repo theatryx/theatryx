@@ -118,3 +118,23 @@ def test_unsupported_campaign():
     report = verify_study(run_study(example_study("campaign")))
     assert report.status == "unsupported"
     assert not report.recommendation
+
+
+def test_import_studio_without_science_dependencies():
+    import subprocess
+    import sys
+
+    script = """
+import sys
+for name in ('numpy','astropy','sgp4','erfa'):
+    sys.modules[name]=None
+from theatryx.studio import studio_registry
+from theatryx.errors import MissionError
+try:
+    studio_registry('4')
+except MissionError as error:
+    assert error.code=='studio_dependency'
+else:
+    raise AssertionError('Studio dependencies must be checked at activation')
+"""
+    subprocess.run([sys.executable, "-c", script], check=True)

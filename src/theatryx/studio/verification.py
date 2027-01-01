@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from hashlib import sha256
+from math import isfinite
 from typing import Any, Literal, Self
 
-import numpy as np
 from pydantic import model_validator
 
 from ..contracts import Contract
@@ -57,7 +57,7 @@ class VerificationReport(Contract):
             if not isinstance(row["residuals"], list) or not all(
                 isinstance(item, list)
                 and len(item) == 2
-                and all(type(v) in (int, float) and np.isfinite(v) for v in item)
+                and all(type(v) in (int, float) and isfinite(v) for v in item)
                 for item in row["residuals"]
             ):
                 raise ValueError("Invalid residual sequence")
@@ -84,6 +84,8 @@ class VerificationReport(Contract):
 
 
 def compare(quantity: str, a: Any, b: Any, tolerance: float, times: Any = None) -> Row:
+    import numpy as np
+
     x, y = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
     if (
         x.shape != y.shape
