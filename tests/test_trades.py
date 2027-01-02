@@ -35,6 +35,9 @@ def registry(monkeypatch):
 def test_grid_limits_and_seed(registry):
     st = trade_example("robustness", registry)
     view = preview_trade(st, models=registry)
+    wire = st.model_dump()
+    wire["base"]["models"][0]["parameters"]["processing_s"] = 300
+    assert preview_trade(TradeStudy.model_validate(wire), models=registry)["trials"] == 75
     assert view["designs"] == 3 and view["trials"] == 75
     assert view == preview_trade(st, models=registry)
     with pytest.raises(ValueError, match="enable-model"):
@@ -89,6 +92,8 @@ def test_threshold_and_convergence(registry):
         run_trade(TradeStudy.model_validate(raw), models=registry), models=registry
     )
     assert unstable.verification["status"] == "inconclusive"
+    csv = export_trade(unstable, "csv", "trials").decode()
+    assert "inconclusive" in csv and "PASS to FAIL" in csv and "Ready by deadline" in csv
     assert len(unstable.verification["rows"]) == 6
     assert any("changed" in x for x in unstable.verification["issues"])
 

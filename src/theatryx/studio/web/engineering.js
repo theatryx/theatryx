@@ -223,9 +223,15 @@ export function planner(doc,analysis,api,apply,jump,download,goal="priority",res
         };
       });
   }
+  function rejected([key,reason]){
+    const sensor=requests[key]?.sensor,cooldown=config.sensors?.[sensor]?.cooldown_s;
+    const detail=/cooldown/i.test(reason)&&cooldown!=null?" · "+sensor+" cooldown "+cooldown+" s (sensor settings)":"";
+    return '<p class="warn">'+esc(key+" · "+reason+detail)+' <button type="button" data-conflict="'+esc(key)+'">Inspect conflict</button></p>';
+  }
   const timeline=current?'<h3>Schedule · '+esc(goal)+'</h3>'+
     current.tasks.map((t,i)=>'<button type="button" class="chooser" data-slot="'+i+'">'+csv([t.request,t.transfer?"Transfer":"Acquire",label(t.target)])+'<small>'+csv([t.start,t.stop,fmt(t.mb)+" MB"])+'</small></button>').join("")+
-    Object.entries(current.rejected).map(([k,v])=>'<p class="warn">'+esc(k+" · "+v)+'</p>').join("")+
+    Object.entries(current.rejected).map(rejected).join("")+
+    '<p>Acquired '+fmt(current.collected_mb)+' MB · Downlinked '+fmt(current.delivered_mb)+' MB · Processing requires a separate model.</p><button type="button" id="try-strategy">Try another strategy</button>'+
     Object.entries(current.deliveries).map(([k,v])=>'<p>'+csv([k,fmt(v.delivered_mb)+" MB received",fmt(v.remaining_mb)+" MB remaining",v.completion_utc||v.reason])+'</p>').join("")+
     Object.entries(current.resources).map(([k,trace])=>'<details><summary>'+esc(label(k))+' · Battery and storage</summary>'+grid(["UTC","Battery Wh","Storage MB"],trace.map(t=>[t.time,fmt(t.battery_wh),fmt(t.storage_mb)]))+'</details>').join(""):"";
   modal("Observation planner",'<p>'+esc(study.name)+' · Define a request per acquisition. Click a request to edit or lock its UTC start.</p>'+
@@ -240,6 +246,12 @@ export function planner(doc,analysis,api,apply,jump,download,goal="priority",res
       results[strategy]=await api("plan",{scenario:d,analysis,goal:strategy});
       if($("new-request"))rerender(strategy);
     },form=>{
+      for(const b of form.querySelectorAll("[data-conflict]"))b.onclick=()=>{
+        const sensor=requests[b.dataset.conflict]?.sensor;
+        const slots=Array.from(form.querySelectorAll("[data-slot]")).filter(btn=>current.tasks[+btn.dataset.slot].sensor===sensor);
+        if(slots.length)slots[0].focus();else request(b.dataset.conflict);
+      };
+      if($("try-strategy"))$("try-strategy").onclick=()=>form.querySelector('[name="goal"]').focus();
       $("new-request").onclick=()=>request(null);
       for(const b of form.querySelectorAll("[data-request]"))b.onclick=()=>request(b.dataset.request);
       for(const b of form.querySelectorAll("[data-slot]"))b.onclick=()=>{

@@ -563,6 +563,37 @@ def query_data(case: Case, q: DataQuery) -> Row:
             derive(filtered, expr, local)
         output = local
         rows.extend(filtered)
+    # Preserve selection coverage before an aggregate collapses its input rows.
+    requested = {
+        k: sorted(set(v))
+        for k, v in q.where.items()
+        if v and k in {"sensor", "target", "platform", "request"}
+    }
+    represented = {k: sorted({str(r[k]) for r in rows if r.get(k) is not None}) for k in requested}
+    evaluated: dict[str, list[str]] = {}
+    if (
+        q.provider == "windows"
+        and q.statistic == "count"
+        and set(q.where) <= {"sensor", "target", "platform"}
+    ):
+        pairs = [
+            p
+            for p in case.report.get("pairs", {}).values()
+            if all(str(p.get(k)) in ids for k, ids in requested.items())
+        ]
+        evaluated = {k: sorted({str(p[k]) for p in pairs if k in p}) for k in requested}
+    missing = {
+        k: sorted(diff)
+        for k, v in requested.items()
+        if (diff := set(v) - set(represented[k]) - set(evaluated.get(k, [])))
+    }
+    scope = dict(
+        requested=requested,
+        represented=represented,
+        evaluated=evaluated,
+        missing=missing,
+        matching_rows=len(rows),
+    )
     cols = q.columns or list(output)
     if rows and not set(cols + q.group) <= output.keys():
         raise ValueError("Unavailable field in selection")
@@ -609,6 +640,7 @@ def query_data(case: Case, q: DataQuery) -> Row:
         ),
         "provider": desc.model_dump(),
         "query": q.model_dump(),
+        "scope": scope,
         "units": {n: output.get(k, "") for n, k in zip(names, cols, strict=True)},
         "rows": [{n: r.get(k) for n, k in zip(names, cols, strict=True)} for r in rows],
     }

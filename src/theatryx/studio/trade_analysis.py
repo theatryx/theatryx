@@ -9,7 +9,7 @@ from statistics import median
 from typing import Any
 
 from ..errors import MissionError
-from .decisions import assess, example_study
+from .decisions import assess, check_measurements, example_study
 from .execution import Cancel, Cancelled, Progress, never, silent
 from .extensions import ModelRegistry
 from .providers import Row, number
@@ -220,6 +220,7 @@ def compare_trade(
     selection: dict[str, str] | None = None,
 ) -> TradeResult:
     """Reassess saved evidence only. Preserve the original physical simulation."""
+    check_measurements(result.study.base)
     raw = result.study.model_dump()
     if limits:
         if set(limits) - {m.name for m in result.study.base.requirements}:
@@ -254,14 +255,19 @@ def verify_trade(
     result: TradeResult,
     *,
     models: ModelRegistry | None = None,
+    minimum_event_s: float | None = None,
     cancel: Cancel = never,
     progress: Progress = silent,
 ) -> TradeResult:
     """Recompute all decision evidence on both refinements, using the original draws."""
     models = models or ModelRegistry()
     spec = result.study
+    check_measurements(spec.base)
     models.check(spec.base.models)
-    from .verification import probe_pairs
+    from .verification import event_risk, event_scope, probe_pairs
+
+    scope = [event_scope(minimum_event_s)]
+    requested: set[tuple[int, str]] = set()
 
     issues = []
     probed: set[tuple[int, str]] = set()
@@ -324,22 +330,39 @@ def verify_trade(
                 complete = False
                 issues.append(f"{label} · {t.get('error') or x.get('error')}")
                 continue
+            if level == 1:
+                risk, suspects = event_risk(
+                    study, t["architecture"], t["pair_counts"], t["pair_ids"], minimum_event_s
+                )
+                if risk:
+                    issues.append(f"Trial {t['index']} · {risk}")
+                    requested.update((t["index"], p) for p in suspects)
+            else:
+                suspects = set()
             for k in ("pair_counts", "completed", "status"):
-                if t[k] != x[k]:
+                if t[k] != x[k] or (k == "pair_counts" and suspects):
                     if k == "pair_counts":
                         changed = {pair for pair, count in t[k].items() if x[k].get(pair) != count}
+                        changed.update(suspects)
                         pairs = {}
                         for pair in sorted(changed):
                             ident = (t["index"], pair)
+                            requested.add(ident)
                             if ident not in probed and len(probed) < 8:
                                 pairs[t["architecture"], pair] = t["pair_ids"][pair]
                                 probed.add(ident)
                         if pairs:
                             try:
-                                issues.extend(probe_pairs(study, pairs, cancel, progress))
+                                issues.extend(
+                                    f"{label} · {msg}"
+                                    for msg in probe_pairs(
+                                        study, pairs, cancel, progress, minimum_event_s
+                                    )
+                                )
                             except MissionError as err:
                                 issues.append(f"{label} · shifted probe unavailable · {err}")
-                    issues.append(f"{label} · {k} changed")
+                    if t[k] != x[k]:
+                        issues.append(f"{label} · {k} changed")
                     stable = False
             for a, b in zip(t["checks"], x["checks"], strict=True):
                 if a["mandatory"] and a["status"] != b["status"]:
@@ -361,6 +384,8 @@ def verify_trade(
                 issues.append(new["design"] + " · incomplete comparison")
     if cancel():
         raise Cancelled("Trade cancelled")
+    if requested:
+        scope.append(f"Diagnostic probes for {len(probed)} of {len(requested)} trial pairs.")
     status = (
         "provisional" if not complete else "inconclusive" if issues or not stable else "verified"
     )
@@ -374,7 +399,9 @@ def verify_trade(
             status=status,
             issues=issues,
             rows=rows,
-            scope="All trials, two finer time grids. Numerical stability only. No measured validation or automatic selection.",
+            minimum_event_s=minimum_event_s,
+            scope=" ".join(scope)
+            + " All trials, two finer time grids. Numerical stability only. No measured validation or automatic selection.",
         ),
     )
 

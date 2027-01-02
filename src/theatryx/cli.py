@@ -38,6 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument(
         "--stk", action="store_true", help="Start a separate licensed local STK Desktop 12 session"
     )
+    verify.add_argument("--minimum-event-s", type=float)
     verify.add_argument("--out", type=Path, required=True)
     for cmd in (studio, study, verify):
         cmd.add_argument(
@@ -59,6 +60,9 @@ def _parser() -> argparse.ArgumentParser:
     data.add_argument("snapshot", type=Path)
     data.add_argument("--case", type=int, default=0, help="Zero-based design index")
     data.add_argument("--query", type=Path)
+    data.add_argument(
+        "--verification", type=Path, help="Attach a matching study verification report to an export"
+    )
     data.add_argument("--out", type=Path)
     data.add_argument("--y", default="")
     scenario = commands.add_parser("scenario", help="Execute a saved Studio analysis")
@@ -198,7 +202,9 @@ def main(argv: list[str] | None = None) -> int:
             from .studio import StudyResult, verify_study
 
             saved = StudyResult.model_validate_json(args.snapshot.read_bytes())
-            verified = verify_study(saved, models=models, stk=args.stk)
+            verified = verify_study(
+                saved, models=models, stk=args.stk, minimum_event_s=args.minimum_event_s
+            )
             with args.out.open("xb") as stream:
                 stream.write(verified.model_dump_json(indent=2).encode())
             result = {
@@ -244,7 +250,21 @@ def main(argv: list[str] | None = None) -> int:
             design = snapshot.cases[args.case]
             q = DataQuery.model_validate_json(args.query.read_bytes()) if args.query else None
             if args.out:
-                content = export_study(snapshot, args.out.suffix[1:].lower(), q, args.case, args.y)
+                from .studio.verification import VerificationReport
+
+                attached = (
+                    VerificationReport.model_validate_json(args.verification.read_bytes())
+                    if args.verification
+                    else None
+                )
+                content = export_study(
+                    snapshot,
+                    args.out.suffix[1:].lower(),
+                    q,
+                    args.case,
+                    args.y,
+                    verification=attached,
+                )
                 with args.out.open("xb") as stream:
                     stream.write(content)
                 result = {"created": str(args.out), "bytes": len(content)}

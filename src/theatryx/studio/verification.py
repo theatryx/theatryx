@@ -12,8 +12,8 @@ from pydantic import model_validator
 from ..contracts import Contract
 from ..errors import MissionError
 from .coverage import ranges
-from .decisions import Study, StudyResult, run_study
-from .execution import Cancel, Detail, Progress, never, silent
+from .decisions import Study, StudyResult, check_measurements, run_study
+from .execution import Cancel, Cancelled, Detail, Progress, never, silent
 from .extensions import ModelRegistry
 from .models import Interval, Scenario
 
@@ -213,22 +213,57 @@ def convergence_rows(snapshot: StudyResult, level: int) -> list[Row]:
     return rows
 
 
-def inspect_pairs(
-    result: StudyResult, changes: set[tuple[str, str]], cancel: Cancel, progress: Progress
-) -> list[str]:
-    """Isolate a changed pair on two one-second grids half a step apart."""
-    pairs = {
-        (name, pair_id): next(c for c in result.cases if c.name == name).report["pairs"][pair_id]
-        for name, pair_id in sorted(changes)[:8]
-    }
-    notes = probe_pairs(result.study, pairs, cancel, progress)
-    if len(changes) > 8:
-        notes.append(f"Shifted probes cover 8 of {len(changes)} changed pairs.")
-    return notes
+def event_scope(minimum: float | None) -> str:
+    if minimum is None:
+        return (
+            "No minimum event duration specified. Stable grids cannot exclude missed short events."
+        )
+    if type(minimum) not in (int, float) or not isfinite(minimum) or minimum <= 0:
+        raise ValueError("Minimum event duration must be finite and positive in seconds.")
+    return (
+        f"Minimum event {minimum:g} s. Require nominal search spacing at most half this duration. "
+        "This sampling check does not guarantee detection or timing accuracy."
+    )
+
+
+def event_risk(
+    study: Study, name: str, counts: dict[str, int], pairs: dict[str, Row], minimum: float | None
+) -> tuple[str, set[str]]:
+    settings = study.designs[name].analyses[study.analysis].settings
+    if minimum is not None:
+        if settings.search_step_s > minimum / 2 or settings.tolerance_s > minimum / 2:
+            return (
+                f"Search {settings.search_step_s:g} s or tolerance {settings.tolerance_s:g} s "
+                f"too coarse for {minimum:g} s events. Refine and rerun.",
+                set(counts),
+            )
+        return "", set()
+    empty = set()
+    for measure in [*study.requirements, *study.objectives]:
+        q = measure.query
+        relevant = {
+            k
+            for k, pair in pairs.items()
+            if all(
+                not ids or key not in pair or str(pair[key]) in ids for key, ids in q.where.items()
+            )
+        }
+        if relevant and not any(counts.get(k) for k in relevant):
+            empty.update(relevant)
+    if empty:
+        return (
+            "No contacts on the nominal grid for a decision. Specify the shortest relevant event and refine.",
+            empty,
+        )
+    return "", set()
 
 
 def probe_pairs(
-    study: Study, pairs: dict[tuple[str, str], Row], cancel: Cancel, progress: Progress
+    study: Study,
+    pairs: dict[tuple[str, str], Row],
+    cancel: Cancel,
+    progress: Progress,
+    minimum_event_s: float | None = None,
 ) -> list[str]:
     """Repeat only the affected sensor and target on staggered fine grids."""
     from . import run_analysis
@@ -239,10 +274,15 @@ def probe_pairs(
         key = study.analysis
         a = original.analyses[key]
         span = a.interval or original.interval
-        step = min(1.0, a.settings.search_step_s / 4)
+        step = min(
+            1.0, a.settings.search_step_s / 4, minimum_event_s / 2 if minimum_event_s else 1.0
+        )
         label = f"{name} / {pair['sensor']} to {pair['target']}"
-        if span.seconds / step > 200000 or span.seconds <= step:
-            notes.append(label + " / narrow the time span for shifted-grid diagnosis.")
+        if step < 1e-5 or span.seconds / step > 200000 or span.seconds <= step:
+            notes.append(
+                label
+                + " / probe skipped (step or interval limit, 200000 steps per grid). Narrow the span."
+            )
             continue
         counts = []
         for shift in (0.0, step / 2):
@@ -255,12 +295,20 @@ def probe_pairs(
             args["settings"].update(
                 sample_step_s=step, search_step_s=step, tolerance_s=min(0.005, step / 10)
             )
-            sc = Scenario.model_validate(data)
-            run = run_analysis(sc, key, cancel=cancel, progress=progress, detail="summary")
+            try:
+                sc = Scenario.model_validate(data)
+                run = run_analysis(sc, key, cancel=cancel, progress=progress, detail="summary")
+            except (MissionError, ValueError) as exc:
+                if isinstance(exc, Cancelled) or cancel():
+                    raise
+                notes.append(f"{label} / shifted probe unavailable. {exc}")
+                break
             windows = run["result"]["steps"]["pair_1"]["output"]["windows"]
             counts.append([round(w["duration_s"], 3) for w in windows])
+        if len(counts) < 2:
+            continue
         notes.append(
-            f"{label} / {step:g} s probes, offsets 0 and {step / 2:g} s. Window durations (s) {counts[0][:8]} and {counts[1][:8]}."
+            f"{label} / {step:g} s probes, offsets 0 and {step / 2:g} s. Counts {len(counts[0])} and {len(counts[1])}. First eight window durations (s) {counts[0][:8]} and {counts[1][:8]}."
         )
     return notes
 
@@ -269,17 +317,23 @@ def verify_study(
     result: StudyResult,
     *,
     stk: bool = False,
+    minimum_event_s: float | None = None,
     models: ModelRegistry | None = None,
     cancel: Cancel = never,
     progress: Progress = silent,
 ) -> VerificationReport:
     import theatryx
 
+    check_measurements(result.study)
+    event_note = event_scope(minimum_event_s)
     base = convergence_rows(result, 0)
     rows = base.copy()
     issues = []
     refs: list[Row] = []
-    scope = ["Numerical convergence of the selected designs only. No measured flight data."]
+    scope = [
+        event_note,
+        "Numerical convergence of the selected designs only. No measured flight data.",
+    ]
     status: Literal["verified", "unsupported", "inconclusive", "discrepancy"] = "verified"
     if result.study.sweep:
         issues.append("Replay a campaign variant as an individual study before verifying.")
@@ -330,7 +384,23 @@ def verify_study(
                     )
             if issues:
                 status = "inconclusive"
-        scope.extend(inspect_pairs(result, changes, cancel, progress))
+        by_name = {c.name: c.report["pairs"] for c in result.cases}
+        for row in base:
+            name = row["design"]
+            risk, selected = event_risk(
+                result.study, name, row["pair_counts"], by_name[name], minimum_event_s
+            )
+            if risk:
+                issues.append(f"{name} · {risk}")
+                if status == "verified":
+                    status = "inconclusive"
+                changes.update((name, pair) for pair in selected)
+        if changes:
+            probes = {(n, k): by_name[n][k] for n, k in sorted(changes)[:8]}
+            scope.append(
+                f"Diagnostic probes for {len(probes)} of {len(changes)} pairs. Rerun to change the decision."
+            )
+            scope.extend(probe_pairs(result.study, probes, cancel, progress, minimum_event_s))
         if any(x["status"] == "UNDETERMINED" for x in base):
             issues.append("Missing mandatory evidence")
             status = "inconclusive"
@@ -359,6 +429,7 @@ def verify_study(
         references=refs,
         scope=scope,
         environment={
+            "minimum_event_s": minimum_event_s,
             "core": theatryx.__version__,
             "iers_b_sha256": earth_data()[1],
             "original": environment,

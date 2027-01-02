@@ -157,7 +157,25 @@ function stop() {
   $("play").textContent = "▶";
   $("play").setAttribute("aria-label", "Play scenario");
 }
-function openDoc(d, id = null, rev = null, initial = null) {
+const compact=matchMedia("(max-width: 1050px)");
+compact.addEventListener("change",()=>{
+  if(compact.matches&&doc)showPane(pending?"properties":report?"results":"explorer");
+});
+function showPane(pane){
+  $("editor").dataset.pane=pane;
+  for(const button of $("compact-views").children)
+    button.setAttribute("aria-pressed",String(button.id==="pane-"+pane));
+}
+for(const button of $("compact-views").children)button.onclick=()=>showPane(button.id.slice(5));
+$("review-run").onclick=()=>{
+  showPane("results");
+  const current=$("result-tabs").querySelector('[aria-pressed=true]');
+  missionUI.stage(current?.textContent==="Compare"?"Compare":"Results",doc.name);
+  current?.focus();
+};
+function openDoc(d, id = null, rev = null, initial = null, keepStudy = false) {
+  missionUI.reset(d,keepStudy);
+  showPane("explorer");$("review-run").hidden=true;
   missionExample=null;missionOrigin=null;
   $("detail").value="full";
   $("guide").hidden = true;
@@ -213,6 +231,7 @@ async function library() {
   $("saved-list").replaceChildren();
   $("drafts").hidden = true;
   $("library").hidden = false;
+  missionUI.home();
   const rows = await api("library");
   const drafts = await api("drafts");
   if (session !== current) return;
@@ -500,7 +519,7 @@ function activate(id) {
   checked = null;
   report = null;
   failure = "";
-  panel.reset();
+  panel.reset();$("review-run").hidden=true;
 }
 function select(id, observed = null) {
   if (pending) return notify("Apply or revert your changes in Properties first.");
@@ -511,6 +530,7 @@ function select(id, observed = null) {
   }
   cancelPlace();
   selected = id;
+  if(compact.matches)showPane(observed?"map":"properties");
   pairTarget = observed;
   inspector();
   explorer();
@@ -896,6 +916,11 @@ async function run() {
     report = next.report;
     runInputs = inputs;
     panel.show(report, next.id, null, stale());
+    const windows=Object.values(report.result.steps).reduce((n,x)=>n+x.output.windows.length,0);
+    $("review-run").hidden=false;
+    $("review-run").textContent=$("result-tabs").querySelector('[aria-pressed=true]')?.textContent==="Compare"?"Review comparison":"View "+windows+" windows";
+    showPane("results");
+    if(!$("mission").open)missionUI.stage($("review-run").textContent==="Review comparison"?"Compare":"Results",doc.name);
     drawTime();
   } catch (e) {
     if (current !== session || active !== id) return;
@@ -915,6 +940,7 @@ function inspectEvent(utc, sensor, target) {
   const start = Date.parse(doc.interval.start);
   time = (Date.parse(utc) - start) / (Date.parse(doc.interval.end) - start);
   select(sensor || target, sensor ? target : null);
+  showPane("map");
   return true;
 }
 function render() {
@@ -981,11 +1007,15 @@ let missionExample=null,missionOrigin=null;
 const missionUI=missionWorkspace(api,download,
   (d,analysis,key,origin)=>guard(()=>{openDoc(d,null,null,analysis);missionExample=key;missionOrigin=origin;explorer()}),
   (r,utc,sensor,target)=>guard(()=>{
-    openDoc(r.scenario,null,null,r.analysis_id);
+    openDoc(r.scenario,null,null,r.analysis_id,true);
     report=r;runInputs=relevant(r.scenario,r.analysis_id);
     panel.show(r,null,"Mission snapshot",false);
     updateToolbar();inspectEvent(utc,sensor,target);drawTime();
-  }),()=>doc);
+  }),()=>doc,(stage)=>{
+    if(!report||!["Results","Compare"].includes(stage))return false;
+    showPane("results");panel.choose(stage==="Compare"?"Compare":"Overview");
+    return true;
+  });
 $("mission-history").onclick=safe(missionUI.history);
 $("mission-view").onclick=safe(missionUI.results);
 $("mission-open").onclick=safe(()=>{
@@ -1005,6 +1035,7 @@ $("example").onclick = safe(async () =>
   openDoc(await api("example"), null, null, "opportunities"),
 );
 $("home").onclick = () => {
+  if($("mission").open){$("stage-home").click();return}
   if (doc) guard(safe(library));
 };
 $("brand").onclick = (e) => {

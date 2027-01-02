@@ -75,8 +75,11 @@ def summary(result: StudyResult, key: str) -> Row:
                 failures=c.batch.get("failures", 0),
             )
         )
+    from .decisions import measurement_warnings
+
     return dict(
         id=key,
+        warnings=measurement_warnings(result.study),
         created=result.created,
         study=result.study.model_dump(),
         cases=cases,
@@ -151,6 +154,50 @@ def active_job(data: Row) -> Iterator[Job]:
 
 def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     key = data.get("id", "")
+    if op.startswith("draft/"):
+        with closing(sqlite3.connect(lib.db)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS work_drafts(id TEXT PRIMARY KEY, kind TEXT, name TEXT, seq INTEGER, updated TEXT, data TEXT)"
+            )
+            if op == "draft/list":
+                return {
+                    "items": [
+                        dict(row)
+                        for row in db.execute(
+                            "SELECT id,kind,name,seq,updated FROM work_drafts WHERE data IS NOT NULL ORDER BY updated DESC"
+                        )
+                    ]
+                }
+            if not isinstance(key, str) or not key or len(key) > 80:
+                raise ValueError("Invalid draft id")
+            if op == "draft/save":
+                if (
+                    data["kind"] not in ("study", "trade")
+                    or type(data["seq"]) is not int
+                    or not 0 < data["seq"] < 2**53
+                    or not isinstance(data["name"], str)
+                    or data["data"] is not None
+                    and not isinstance(data["data"], dict)
+                ):
+                    raise ValueError("Invalid draft")
+                payload = (
+                    None if data["data"] is None else json.dumps(data["data"], allow_nan=False)
+                )
+                db.execute(
+                    """INSERT INTO work_drafts VALUES (?,?,?,?,CURRENT_TIMESTAMP,?)
+                    ON CONFLICT(id) DO UPDATE SET name=excluded.name,seq=excluded.seq,updated=excluded.updated,data=excluded.data
+                    WHERE excluded.seq>work_drafts.seq AND excluded.kind=work_drafts.kind AND work_drafts.data IS NOT NULL""",
+                    (key, data["kind"], data["name"], data["seq"], payload),
+                )
+                return {"saved": bool(db.execute("SELECT changes()").fetchone()[0])}
+            if op == "draft/open":
+                item = db.execute(
+                    "SELECT * FROM work_drafts WHERE id=? AND data IS NOT NULL", (key,)
+                ).fetchone()
+                if item:
+                    return {**dict(item), "data": json.loads(item["data"])}
+            raise ValueError("Unknown work draft")
     if op.startswith("trade/"):
         from .trade_api import handle_trade
 
@@ -158,7 +205,11 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     if op == "models":
         return {"items": lib.models.catalog()}
     if op == "validate":
-        return Study.model_validate(data["study"]).model_dump()
+        from .decisions import check_measurements
+
+        definition = Study.model_validate(data["study"])
+        check_measurements(definition)
+        return definition.model_dump()
     if op in {"templates", "save"}:
         with closing(sqlite3.connect(lib.db)) as db, db:
             db.execute(
@@ -253,7 +304,11 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     if op == "verify":
         with active_job(data) as task:
             verified = verify_study(
-                result, models=lib.models, cancel=task.event.is_set, progress=task.progress
+                result,
+                minimum_event_s=data.get("minimum_event_s"),
+                models=lib.models,
+                cancel=task.event.is_set,
+                progress=task.progress,
             )
             task.check()
     if op == "attach":

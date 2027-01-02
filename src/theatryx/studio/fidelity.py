@@ -34,14 +34,14 @@ def dot(a: Vector, b: Vector) -> Vector:
 
 
 def unit(a: Vector) -> Vector:
-    return a / np.maximum(norm(a), 1e-24)[:, None]
+    return np.asarray(a / np.maximum(norm(a), 1e-24)[:, None], dtype=float)
 
 
 def projection(pos: Vector, look: Vector, across: Vector, camera: Optics) -> dict[str, Vector]:
     """Central pixel differential and full detector extents on the WGS 84 ellipsoid."""
     u = unit(look)
-    side = unit(np.cross(u, across))
-    x = np.cross(side, u)
+    side = unit(np.asarray(np.cross(u, across), dtype=float))
+    x = np.asarray(np.cross(side, u), dtype=float)
     p = pos / AXES
 
     def intercept(d: Vector) -> tuple[Vector, Vector]:

@@ -12,6 +12,8 @@ def configure(trade: argparse.ArgumentParser) -> None:
     cmds = trade.add_subparsers(dest="action", required=True)
     for action in ("preview", "run", "compare", "replay", "verify", "export"):
         cmd = cmds.add_parser(action)
+        if action == "verify":
+            cmd.add_argument("--minimum-event-s", type=float)
         if action in ("preview", "run"):
             src = cmd.add_mutually_exclusive_group(required=True)
             src.add_argument("--file", type=Path)
@@ -100,7 +102,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                 selection=dict(design=args.select, reason=args.reason) if args.select else None,
             )
         if action == "verify":
-            result = verify_trade(result, models=models)
+            result = verify_trade(result, models=models, minimum_event_s=args.minimum_event_s)
     write(result.model_dump_json().encode())
     return dict(
         created=str(args.out),

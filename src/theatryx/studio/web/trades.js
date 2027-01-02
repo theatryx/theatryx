@@ -1,3 +1,4 @@
+import {restore,eventInput,eventSettings,signed} from "./journey.js";
 import {$,esc as e} from "./forms.js";
 import {button as b,options,table,fmt,formats} from "./explore.js";
 import {tracked} from "./progress.js";
@@ -14,12 +15,15 @@ const keys=rows=>[...new Set(rows.flatMap(r=>Object.keys(r)))];
 const exampleNames={network:"Ground network sizing",delivery:"Camera and downlink",image:"Image to analyst deadline",robustness:"Processing uncertainty",regional:"Regional mission sizing"};
 const descriptions={network:"Start here · Compare stations, elevation masks and blackouts.",delivery:"16 configurations · Inspect delivery without a processing model.",image:"Trade radio power against deadline margin. Requires Ground processing.",robustness:"Replay 25 shared delay samples across three designs. Requires Ground processing.",regional:"Compare four 480-pair days sequentially. Allow several minutes."};
 
-export function tradeWorkspace({api,show,bind,body,download,load,message}){
+export function tradeWorkspace({api,show,bind,body,download,replay,message,work,stage}){
  let st,r,selected=0,other=0,filter="All",sort="",descending=false,provider="designs",axisX,axisY,mode="pareto",busy=false;
+ let trial=null, refreshMatrix=null, chartRevision=0;
+ const reasons=new Map();
  const call=(op,data={})=>api("mission/trade/"+op,{id:r?.id,...data});
  const data=provider=>call("data",{provider}).then(x=>x.rows);
  function top(title,step=""){
    show(title,b("tr-library","Trade library")+(st?b("tr-edit","Edit trade")+b("tr-definition","Save definition"):"")+(r?b("tr-zip","Evidence ZIP"):""));
+   stage(({define:"Define",variables:"Design",preview:"Analyze",compare:"Compare",verify:"Verify",data:"Report"})[step]||"Define",st?st.base.name+(r?" · "+r.verification.status:""):title);
    bind("tr-library",library);bind("tr-edit",()=>edit(structuredClone(st)));
    bind("tr-definition",()=>download("trade-definition.json",JSON.stringify(st,null,2),"application/json"));
    bind("tr-zip",()=>send("zip","designs"));
@@ -50,17 +54,24 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
  }
  async function library(){
     st=null;r=null;top("Advanced trade studies","define");
-    body.innerHTML='<h2>Choose an engineering question</h2><p>Explore feasible alternatives. You decide which configuration to retain. The examples use synthetic assumptions.</p><div class="m-grid">'+Object.entries(exampleNames).map(([id,name])=>'<button class="chooser" id="tr-'+id+'">'+e(name)+'<small>'+e(descriptions[id])+'</small></button>').join("")+'</div><p>To use your own designs, open Study setup and select <strong>Explore trade</strong>. To enable the installed processing example, launch <code>theatryx studio --enable-model theatryx-example-processing</code>.</p><label>Open definition or snapshot <input id="tr-load" type="file" accept=".json"></label><h3>Saved trade snapshots</h3><div id="tr-saved"></div>';
+    body.innerHTML='<h2>Choose an engineering question</h2><p>Explore feasible alternatives. You decide which configuration to retain. The examples use synthetic assumptions.</p><div class="m-grid">'+Object.entries(exampleNames).map(([id,name])=>'<button class="chooser" id="tr-'+id+'">'+e(name)+'<small>'+e(descriptions[id])+'</small></button>').join("")+'</div><p>To use your own designs, open Study setup and select <strong>Explore trade</strong>. To enable the installed processing example, launch <code>theatryx studio --enable-model theatryx-example-processing</code>.</p><label>Open definition or snapshot <input id="tr-load" type="file" accept=".json,.zip"></label><h3>Saved trade snapshots</h3><div id="tr-saved"></div>';
     for(const id of Object.keys(exampleNames))bind("tr-"+id,async()=>edit(await call("example",{example:id})));
     $("tr-load").onchange=async ev=>{
       try{
-        const raw=await ev.target.files[0].text(),input=JSON.parse(raw);
-        if(input.trials)await accept(await call("import",{snapshot:raw}));else await edit(input);
+        const file=ev.target.files[0];
+        if(file.size>64*1024**2)throw Error("Choose evidence up to 64 MiB.");
+        if(!file.name.toLowerCase().endsWith(".zip")){
+          const input=JSON.parse(await file.text());
+          if(input.base&&!input.trials)return await edit(input);
+        }
+        const snapshot=await restore(file);
+        if(snapshot.kind!=="trade")throw Error("Study restored. Open Saved studies.");
+        await accept(snapshot);
       }catch(err){message(err.message)}
     };
     const saved=(await call("list")).items;
     if(!$("tr-saved"))return;
-    $("tr-saved").innerHTML=saved.map((s,i)=>b("tr-saved-"+i,s.name+" · "+s.created)).join(" ")||"Completed trades appear here.";
+    $("tr-saved").innerHTML=saved.map((s,i)=>b("tr-saved-"+i,s.name+" · "+(s.summary?s.summary+" · ":"")+s.created)).join(" ")||"Completed trades appear here.";
     saved.forEach((s,i)=>bind("tr-saved-"+i,async()=>accept(await call("open",{id:s.id}))));
  }
  async function fromStudy(base,detail){
@@ -74,7 +85,7 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
  function readRules(prefix){
     return {limits:Object.fromEntries(st.base.requirements.map((m,i)=>[m.name,numeric($(prefix+i).value)])),compliance_pct:numeric($(prefix+"pct").value),goals:Object.fromEntries(directions().map((k,i)=>[k,$(prefix+"g"+i).value]).filter(([,v])=>v!=="off"))};
  }
- async function edit(input){
+ async function edit(input,draft=null){
     const fields=await call("fields",{base:input.base});
     if(!input.version||input.version!=="3")throw Error("Choose a version 3 trade definition.");
     st=input;r=null;
@@ -121,10 +132,11 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
         if(!st.uncertainty.length)st.count=25;
         st.uncertainty.push({path:paths[0],unit,...bounds,...(kind==="Discrete"?{choices:numbers($("tr-list").value)}:{}),...(kind==="Bounded normal"?{mean:numeric($("tr-mean").value),sigma:numeric($("tr-sigma").value)}:{}),source:$("tr-source").value,applicability:$("tr-use").value,illustrative:$("tr-evidence").value==="Illustrative"});
       }
-      await edit(st);
+      await edit(st);work.save();
     });
-    st.axes.forEach((a,i)=>bind("tr-delete-"+i,()=>{sync();st.axes.splice(i,1);delete st.goals[a.name];return edit(st)}));
-    st.uncertainty.forEach((u,i)=>bind("tr-drop-"+i,()=>{sync();st.uncertainty.splice(i,1);if(!st.uncertainty.length)st.count=1;return edit(st)}));
+    st.axes.forEach((a,i)=>bind("tr-delete-"+i,()=>{sync();st.axes.splice(i,1);delete st.goals[a.name];return edit(st).then(work.save)}));
+    st.uncertainty.forEach((u,i)=>bind("tr-drop-"+i,()=>{sync();st.uncertainty.splice(i,1);if(!st.uncertainty.length)st.count=1;return edit(st).then(work.save)}));
+    work.track("trade",st,draft);
     bind("tr-review",preview);
     bind("tr-definition",()=>{sync();download("trade-definition.json",JSON.stringify(st,null,2),"application/json")});
  }
@@ -142,22 +154,36 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
  }
  async function preview(){
     sync();
-    const p=await call("preview",{study:st});
+    const candidate=structuredClone(st),view=$("m-title").textContent;
+    const p=await call("preview",{study:candidate});
+    if(!st||view!==$("m-title").textContent)return;
+    sync();
+    if(JSON.stringify(st)!==JSON.stringify(candidate))throw Error("Inputs changed during preview. Review the updated workload.");
     r=null;top("Review workload","preview");
-    body.innerHTML='<h2>'+p.designs+' designs · '+p.trials+' trials · '+e(p.detail)+'</h2><p>'+fmt(p.estimated)+' estimated evaluations in sequence. Largest trial '+fmt(p.largest)+'. Verification runs two additional finer grids separately.</p><p>Each run uses the same declared distributions and draws for every design. A saved trade contains compact evidence. Replay a trial for the full study.</p>'+b("tr-run","Run trade",true)+'<h3>Designs</h3>'+p.design_names.map(e).join("<br>");
+    body.innerHTML='<h2>'+p.designs+' designs · '+p.trials+' trials · '+e(p.detail)+'</h2><p>'+fmt(p.estimated)+' estimated evaluations in sequence. Largest trial '+fmt(p.largest)+'. Verification runs two additional finer grids separately. Studio restores JSON and ZIP files up to 64 MiB. Use the SDK to review larger results.</p><p>Each run uses the same declared distributions and draws for every design. A saved trade contains compact evidence. Replay a trial for the full study.</p>'+b("tr-run","Run trade",true)+'<h3>Designs</h3>'+p.design_names.map(e).join("<br>");
     bind("tr-run",()=>job("run",{study:st,preview:p.definition_sha256},accept));
  }
  async function accept(result){
-    r=result;st=r.study;
-    selected=Math.max(0,r.designs.findIndex(d=>d.classification==="Pareto optimal"));
+    r=result;st=structuredClone(r.study);reasons.clear();trial=null;
+    selected=r.designs.findIndex(d=>d.design===r.selection?.design);
+    if(selected<0)selected=Math.max(0,r.designs.findIndex(d=>d.classification==="Pareto optimal"));
+    if(r.selection){reasons.set(r.selection.design,r.selection.reason);trial=Number(r.selection.index??NaN)}
     other=Math.max(0,r.designs.findIndex((d,i)=>i!==selected&&d.classification==="Pareto optimal"));
     filter="All";sort="";mode="pareto";provider="designs";
     [axisX,axisY]=[...new Set(Object.keys(st.goals).concat(directions()))];
     await compare();
  }
  function pickDesign(i){
+    const changed=i!==selected;
+    if(changed)trial=null;
     if(i===other&&i!==selected)other=selected;
     selected=i;
+    if(changed&&refreshMatrix){
+       const matrix=$("tr-matrix"),focus=matrix?.contains(document.activeElement);
+       refreshMatrix();
+       if(focus)matrix.querySelector('[data-pick="'+i+'"]')?.focus();
+       return
+    }
     inspect();
     body.querySelectorAll("[data-pick]").forEach(el=>el.setAttribute("aria-pressed",String(+el.dataset.pick===i)));
  }
@@ -168,29 +194,40 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
     });
     pickDesign(selected);
  }
- const heading=k=>(k==="compliance_pct"?"Joint compliance":k)+(r.units[k]?" ("+r.units[k]+")":"");
+ const heading=k=>({"compliance_pct":"Joint compliance","Ready by deadline":"Time left at deadline"}[k]||k)+(r.units[k]?" ("+r.units[k]+")":"");
  function inspect(){
     const d=r.designs[selected],second=r.designs[other];
     const trials=r.trials.filter(t=>t.design===d.design);
+    if(!trials.some(t=>t.index===trial))trial=trials[0].index;
+    $("work-context").textContent=st.base.name+" · "+d.design+" · trial "+trial+" · "+r.verification.status;
     $("tr-inspect").innerHTML='<h3>'+e(d.design)+'</h3>'+status(d)+(d.dominated_by?'<p>Dominated by '+e(d.dominated_by)+'</p>':'')+
       '<p>'+d.passed+' passed · '+d.failed+' failed · '+d.unknown+' unresolved</p>'+
       '<label>Compare against<select id="tr-other">'+options(r.designs.map(x=>x.design),second.design)+'</select></label>'+
       table(["Measure","Selected","Compared"],directions().map(k=>[e(heading(k)),fmt(d[k]),fmt(second[k])]))+
-      '<div class="m-row">'+pick("tr-index","Trial",trials.map(t=>String(t.index)),String(trials[0].index))+pick("tr-detail-replay","Replay detail",["full","summary"],st.detail)+b("tr-replay","Replay trial")+'</div><div id="tr-reasons"></div>'+
-      '<details><summary>Record engineering selection</summary><p>Record a rationale for this configuration. This does not certify feasibility or change the comparison.</p>'+field("tr-reason","Rationale",r.selection?.reason||"","text")+b("tr-select","Save selection")+'</details>';
+      '<div class="m-row">'+pick("tr-index","Trial",trials.map(t=>String(t.index)),String(trial))+pick("tr-detail-replay","Replay detail",["full","summary"],st.detail)+b("tr-replay","Replay trial")+'</div><div id="tr-reasons"></div>'+
+      '<details><summary>Record engineering selection</summary><p>Record a rationale for this configuration. This does not certify feasibility or change the comparison.</p>'+field("tr-reason","Rationale",reasons.get(d.design)||"","text")+b("tr-select","Save selection")+'</details>';
+    $("tr-reason").oninput=ev=>reasons.set(d.design,ev.target.value);
     $("tr-other").onchange=ev=>{other=ev.target.selectedIndex;inspect()};
     const evidence=async()=>{
-       const id=+$("tr-index").value,t=r.trials[id],checks=(await data("requirements")).filter(x=>x.index===id);
-       if(!$("tr-index")||+$("tr-index").value!==id)return;
+       const id=trial=+$("tr-index").value,t=r.trials[id],host=$("tr-reasons");
+       $("work-context").textContent=st.base.name+" · "+d.design+" · trial "+id+" · "+r.verification.status;
+       const checks=(await data("requirements")).filter(x=>x.index===id);
+       if(!host.isConnected||!$("tr-index")||+$("tr-index").value!==id)return;
        $("tr-reasons").innerHTML=(t.error?'<p class="m-alert">'+e(t.error)+'</p>':"")+
-        view(checks,["name","actual","unit","margin","status","reason"])+
+        table(["Requirement","Actual","Margin","Verdict"],checks.map(c=>[e(c.name),fmt(c.actual)+" "+e(c.unit),signed(c.margin),e(c.status)+" "+e(c.reason||"")]))+
+        (t.delivered_mb!=null?"<p>Downlinked "+fmt(t.delivered_mb)+" MB</p>":"")+
         (t.minimum_wh!=null?'<p>Min '+fmt(t.minimum_wh)+' Wh · Peak '+fmt(t.peak_mb)+' MB</p>':"")+
         (Object.keys(t.rejections||{}).length?'<details><summary>'+Object.keys(t.rejections).length+' rejections</summary>'+Object.entries(t.rejections).map(([k,v])=>e(k+" · "+v)).join("<br>")+'</details>':"");
     };
     $("tr-index").onchange=()=>evidence().catch(err=>message(err.message));
     $("tr-index").onchange();
-    bind("tr-replay",()=>job("replay",{index:+$("tr-index").value,detail:$("tr-detail-replay").value},load));
-    bind("tr-select",()=>job("compare",{selection:{design:d.design,reason:$("tr-reason").value}},accept));
+    bind("tr-replay",()=>job("replay",{index:+$("tr-index").value,detail:$("tr-detail-replay").value},data=>{
+      const source=r,index=trial;
+      return replay(data,{name:st.base.name,design:d.design,index,back:async()=>{
+        r=source;st=structuredClone(r.study);trial=index;selected=r.designs.indexOf(d);filter="All";await compare();
+      }});
+    }));
+    bind("tr-select",()=>job("compare",{selection:{design:d.design,index:String(trial),reason:$("tr-reason").value}},accept));
  }
  function plot(ds,x,y){
     const points=ds.filter(d=>Number.isFinite(d[x])&&Number.isFinite(d[y]));
@@ -211,20 +248,39 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
          positions.set(pos,true);
          const i=r.designs.indexOf(d),label=d.design+" · "+heading(x)+" "+d[x]+" · "+heading(y)+" "+d[y]+" · "+d.classification;
          return '<circle cx="'+px+'" cy="'+py+'" r="7" fill="'+colors[d.classification]+'" tabindex="0" role="button" data-pick="'+i+'" aria-label="'+e(label)+'"><title>'+e(label)+'</title></circle>';
-       }).join("")+'<text x="350" y="288" text-anchor="middle">'+e(heading(x))+'</text></svg><small>'+points.length+' complete pairs · '+positions.size+' distinct positions. Use the table for coincident points. Pareto membership uses all objectives.</small>';
+       }).join("")+'<text x="350" y="288" text-anchor="middle">'+e(heading(x))+'</text></svg><small>'+points.length+' plotted of '+ds.length+' · missing values excluded · complete pairs · '+positions.size+' distinct positions. Use the table for coincident points. Pareto membership uses all objectives.</small>';
  }
  async function chart(){
+    const revision=++chartRevision;
+    refreshMatrix=null;
     const area=$("tr-chart"),ds=r.designs.filter(d=>filter==="All"||filter===d.classification);
-    if(sort)ds.sort((a,b)=>((typeof a[sort]==="number"&&typeof b[sort]==="number")?a[sort]-b[sort]:String(a[sort]).localeCompare(String(b[sort])))*(descending?-1:1));
+    if(sort)ds.sort((a,b)=>{
+      const left=a[sort],right=b[sort];
+      if(left==null||right==null)return Number(left==null)-Number(right==null);
+      return (typeof left==="number"&&typeof right==="number"?left-right:String(left).localeCompare(String(right),undefined,{numeric:true}))*(descending?-1:1);
+    });
+    if(!ds.length){
+       $("tr-grid").innerHTML=area.innerHTML="";$("work-context").textContent=st.base.name+" · no matching designs";
+       $("tr-inspect").textContent="No matching designs. Change the filter to inspect or replay.";
+       return;
+    }
+    if(!ds.includes(r.designs[selected]))pickDesign(r.designs.indexOf(ds[0]));
     const columns=[...new Set(["design","classification",...Object.keys(st.goals),"compliance_pct"])];
-    $("tr-grid").innerHTML=table(columns.map((k,i)=>b("tr-sort"+i,heading(k)+(sort===k?(descending?" ↓":" ↑"):""))),ds.map(d=>columns.map(k=>k==="design"?'<button data-pick="'+r.designs.indexOf(d)+'">'+e(d.design)+'</button>':k==="classification"?status(d):cell(d[k]))));
-    columns.forEach((k,i)=>bind("tr-sort"+i,()=>{descending=sort===k?!descending:false;sort=k;return chart()}));
+    $("tr-grid").innerHTML=table(columns.map(heading),ds.map(d=>columns.map(k=>k==="design"?'<button data-pick="'+r.designs.indexOf(d)+'">'+e(d.design)+'</button>':k==="classification"?status(d):cell(d[k]))));
+    $("tr-grid").querySelectorAll("th").forEach((th,i)=>{
+      const k=columns[i];
+      th.setAttribute("aria-sort",sort===k?(descending?"descending":"ascending"):"none");
+      th.innerHTML=b("tr-sort"+i,heading(k)+(sort===k?(descending?" ↓":" ↑"):""));
+      bind("tr-sort"+i,async()=>{descending=sort===k?!descending:false;sort=k;await chart();$("tr-sort"+i)?.focus()});
+    });
+    choices();
     if(mode==="pareto"){
        area.innerHTML='<div class="m-row">'+pick("tr-x","Horizontal",directions(),axisX)+pick("tr-y","Vertical",directions(),axisY)+'</div>'+plot(ds,axisX,axisY);
        $("tr-x").onchange=ev=>{axisX=ev.target.value;chart()};
        $("tr-y").onchange=ev=>{axisY=ev.target.value;chart()};
     }else if(mode==="sensitivity"){
-       const rows=await data("sensitivity");
+       const rows=(await data("sensitivity")).filter(x=>ds.some(d=>d.design===x.start||d.design===x.end));
+       if(revision!==chartRevision||!area.isConnected)return;
        const metrics=[...new Set(rows.map(x=>x.metric))];
        area.innerHTML='<h3>Paired changes and observed thresholds</h3><p>Adjacent values vary one input at a time. A bracket marks a change in joint feasibility between tested values.</p>'+pick("tr-metric","Response",metrics,metrics[0])+'<div id="tr-bars"></div>';
        const draw=()=>{
@@ -239,13 +295,13 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
        if(axes.length<2)area.innerHTML="<p>Choose at least two grid dimensions to display a response surface.</p>";
        else{
           area.innerHTML='<div class="m-row">'+pick("tr-hx","Columns",axes,axes[0])+pick("tr-hy","Rows",axes,axes[1])+pick("tr-hm","Value",directions(),"compliance_pct")+'</div><div id="tr-matrix"></div>';
-          const refresh=()=>{
+          const refresh=refreshMatrix=()=>{
              const x=$("tr-hx").value,y=$("tr-hy").value,k=$("tr-hm").value,ref=r.designs[selected];
              const rows=ds.filter(d=>d.architecture===ref.architecture&&axes.every(key=>key===x||key===y||d[key]===ref[key]));
              const values=key=>st.axes.find(a=>a.name===key).values;
              $("tr-matrix").innerHTML=x===y?"Choose distinct dimensions.":'<p>'+e(ref.architecture)+" · "+e(heading(k))+' · Other variables held at selected values.</p>'+table([e(y+" / "+x),...values(x).map(fmt)],values(y).map(lo=>[fmt(lo),...values(x).map(hi=>{
                const d=rows.find(a=>a[x]===hi&&a[y]===lo);
-               return d?'<button style="border-left:6px solid '+colors[d.classification]+'" data-pick="'+r.designs.indexOf(d)+'" title="'+e(d.design)+'">'+cell(d[k])+'</button>':"—";
+               return d?'<button style="border-left:6px solid '+colors[d.classification]+'" data-pick="'+r.designs.indexOf(d)+'" aria-label="'+e(d.design+" · "+heading(k)+" "+(d[k]??"missing")+" · "+d.classification)+'" title="'+e(d.design)+'">'+cell(d[k])+'</button>':"—";
              })]));
              choices();
           };
@@ -253,7 +309,8 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
           refresh();
        }
     }else{
-       const stats=await data("uncertainty");
+       const stats=(await data("uncertainty")).filter(x=>ds.some(d=>d.design===x.design));
+       if(revision!==chartRevision||!area.isConnected)return;
        const bars=ds.map(d=>'<div class="tr-fraction"><button data-pick="'+r.designs.indexOf(d)+'">'+e(d.design)+'</button><meter min="0" max="100" value="'+d.compliance_pct+'" aria-label="Joint compliance"></meter><strong>'+d.passed+' / '+(d.passed+d.failed+d.unknown)+' · '+fmt(d.compliance_pct)+'%</strong></div>').join("");
        area.innerHTML='<h3>Observed distributions</h3>'+bars+st.uncertainty.map(u=>'<p>'+e(u.path+" · "+u.source+" · "+u.applicability)+'</p>').join("")+'<p>Fractions use all planned draws. Percentiles describe available values only.</p>'+view(stats,["design","metric","unit","samples","unresolved","minimum","p05","median","p95","maximum","worst_margin"]);
     }
@@ -263,24 +320,56 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
     top("Trade study · "+st.base.name,"compare");
     const label={"Pareto optimal":"Pareto",Dominated:"dominated",Infeasible:"infeasible",Undetermined:"undetermined"};
     body.innerHTML='<p class="m-verdict" id="tr-counts">'+Object.keys(colors).map(k=>r.designs.filter(d=>d.classification===k).length+" "+label[k]).join(" · ")+' &nbsp; | &nbsp; Verification '+e(r.verification.status)+'</p>'+
+     (r.verification.status==="provisional"?'<p>Provisional comparison. Verify the current limits before relying on the front.</p>':"")+
      (r.verification.status==="inconclusive"?'<p class="m-alert">The comparison changed on finer grids or has missing evidence. Inspect Verify before making a decision.</p>':"")+
      '<p>'+e(st.base.objective)+" "+(st.uncertainty.some(u=>u.illustrative)?"Illustrative uncertainty only. ":"")+(r.selection?e("Recorded choice · "+r.selection.design+" · "+r.selection.reason):"No engineer selection recorded.")+'</p>'+
      '<div class="tr-layout"><section class="m-main"><div class="m-row">'+pick("tr-filter","Show",["All",...Object.keys(colors)],filter)+b("tr-pareto","Pareto")+b("tr-surface","Heatmap")+b("tr-sensitivity","Sensitivity")+b("tr-uncertainty","Uncertainty")+'</div><div id="tr-chart"></div><div id="tr-grid"></div></section><aside class="m-main" id="tr-inspect"></aside></div>'+
      '<section class="m-main"><h3>What changes the feasible set?</h3><p>Reassess stored measurements without rerunning physics. Changed limits or objectives create a new provisional comparison.</p>'+rules("tr-change-")+b("tr-apply","Reassess limits",true)+'</section>';
+    if(r.warnings?.length)body.insertAdjacentHTML("afterbegin",'<p class="m-alert">'+e(r.warnings.join(" "))+'</p>');
+    if(!r.designs.some(d=>d.classification==="Pareto optimal"))$("tr-counts").insertAdjacentHTML("afterend",'<p>No feasible front. Inspect failed margins and rejected requests before changing limits or expanding the grid.</p>');
     $("tr-filter").onchange=ev=>{filter=ev.target.value;chart()};
     for(const id of ["pareto","surface","sensitivity","uncertainty"])bind("tr-"+id,()=>{mode=id;return chart()});
     bind("tr-apply",()=>job("compare",readRules("tr-change-"),accept));
+    if(st.uncertainty.length){
+      const needed=Math.ceil(st.count*st.compliance_pct/100);
+      $("tr-counts").insertAdjacentHTML("afterend",'<p>Joint requirement · at least '+needed+' of '+st.count+' trials must pass ('+fmt(st.compliance_pct)+'%). Unresolved trials stay in the denominator.</p>');
+    }
     await chart();
  }
  async function verify(){
     top("Numerical verification","verify");
     const v=r.verification;
-    body.innerHTML='<h2 id="tr-verdict">Comparison · '+e(v.status)+'</h2><p>Repeat all '+r.trials.length+' trials with sampling, event search and tolerance divided by two, then four. This checks numerical stability. No operational accuracy claim follows.</p>'+b("tr-check","Verify all trials",true)+
+    body.innerHTML='<h2 id="tr-verdict">Comparison · '+e(v.status)+'</h2><p>Repeat all '+r.trials.length+' trials with sampling, event search and tolerance divided by two, then four. This checks numerical stability. No operational accuracy claim follows.</p>'+eventInput(v.minimum_event_s)+b("tr-check","Verify all trials",true)+'<p>'+e(v.scope||"")+'</p>'+
         '<p>'+v.issues.map(e).join("<br>")+'</p><div id="tr-convergence"></div>';
-    bind("tr-check",()=>job("verify",{},async x=>{r=x;await verify()}));
+    bind("tr-check",()=>job("verify",eventSettings(),async x=>{r=x;await verify()}));
     if(v.status!=="provisional"||v.issues.length){
       const rows=await data("convergence");
-      $("tr-convergence").innerHTML=view(rows,["index","level","design","windows","status","delivered_mb","minimum_wh","peak_mb","checks"]);
+      if(!$("tr-convergence")||r.verification!==v)return;
+      const groups=new Map();
+      for(const row of rows){
+        for(const check of row.checks||[]){
+          const key=JSON.stringify([row.index,check.name]);
+          if(!groups.has(key))groups.set(key,{row,check,levels:[]});
+          groups.get(key).levels[row.level]=check;
+        }
+      }
+      const items=Array.from(groups.values()).map(item=>({...item,changed:item.levels.some(x=>x.status!==item.levels[0]?.status)})).sort((a,b)=>Number(b.changed)-Number(a.changed));
+      const area=$("tr-convergence");
+      const paint=start=>{
+        const page=items.slice(start,start+75);
+        const counts=rows.filter(x=>x.level===0).map(x=>[x,rows.find(y=>y.index===x.index&&y.level===1),rows.find(y=>y.index===x.index&&y.level===2)]).filter(([a,b,c])=>a.windows!==b?.windows||a.windows!==c?.windows);
+        area.innerHTML=(counts.length?'<h3>Changed contact counts</h3>'+counts.map(([a,b,c])=>'<p>'+e("Trial "+a.index+" · "+a.design+" · "+[a.windows,b?.windows,c?.windows].join(" → ")+" windows")+'</p>').join(""):"")+'<h3>Margin by requirement · '+items.filter(x=>x.changed).length+' changed verdicts</h3><p>Changed verdicts appear first. Choose a trial for the original measurements and Full replay.</p>'+
+          table(["Trial","Requirement","Nominal","Half step","Quarter step","Unit"],page.map(({row,check,levels,changed},i)=>[
+            b("inspect-trial"+i,"Trial "+row.index),e(check.name)+(changed?" · changed":""),
+            ...[0,1,2].map(k=>levels[k]?signed(levels[k].margin)+" "+e(levels[k].status):"—"),e(check.unit)]))+
+          (start?b("check-prev","Previous"):"")+(start+75<items.length?b("check-next","Next"):"");
+        page.forEach(({row},i)=>bind("inspect-trial"+i,async()=>{
+          selected=r.designs.findIndex(d=>d.design===row.design);trial=row.index;filter="All";
+          await compare();$("tr-index").focus();
+        }));
+        bind("check-prev",()=>paint(start-75));bind("check-next",()=>paint(start+75));
+      };
+      paint(0);
     }
  }
  async function send(format,provider,y="",design=""){
@@ -291,10 +380,14 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
  async function explore(){
     top("Trade data explorer","data");
     body.innerHTML='<div class="m-row">'+pick("tr-provider","Dataset",r.providers,provider)+pick("tr-design","Design",["All",...r.designs.map(d=>d.design)],"All")+pick("tr-format","Export as",formats,"csv")+'<span id="tr-series"></span>'+b("tr-export","Export",true)+'</div><div id="tr-table"></div>';
+    let revision=0;
     const refresh=async()=>{
+       const ticket=++revision,host=$("tr-table");
+       $("tr-export").disabled=true;
        const current=provider=$("tr-provider").value,choice=$("tr-design").value;
        const rows=(await data(current)).filter(x=>choice==="All"||(x.design||x.start)===choice);
-       if(!$("tr-table")||current!==provider)return;
+       if(!host.isConnected||ticket!==revision)return;
+       $("tr-export").disabled=false;
        const names=keys(rows),numeric=names.filter(k=>rows.some(x=>Number.isFinite(x[k])));
        $("tr-series").innerHTML=pick("tr-yfield","Plot field",numeric,numeric[0]);
        let start=0;
@@ -309,5 +402,17 @@ export function tradeWorkspace({api,show,bind,body,download,load,message}){
     bind("tr-export",()=>send($("tr-format").value,provider,$("tr-yfield").value,$("tr-design").value==="All"?"":$("tr-design").value));
     await refresh();
  }
- return {library,fromStudy};
+ function navigate(name){
+    if(!st)return library();
+    if(name==="Define"||name==="Design"){
+       if($("tr-name"))return $("tr-name").focus();
+       return edit(structuredClone(st));
+    }
+    if(name==="Analyze")return preview();
+    if(!r)throw Error("Review the workload and run this trade first.");
+    if(name==="Verify")return verify();
+    if(name==="Report")return explore();
+    return compare();
+ }
+ return {library,fromStudy,accept,edit,navigate};
 }

@@ -202,25 +202,36 @@ def assess(req: Requirement, actual: float | None) -> Row:
     )
 
 
+def measurement_warnings(study: Study) -> list[str]:
+    return [
+        f"Ambiguous measurement {obj.name!r}. Rename it or use the same field and query including units."
+        for obj in study.objectives
+        for req in study.requirements
+        if obj.name == req.name and (obj.field != req.field or obj.query != req.query)
+    ]
+
+
+def check_measurements(study: Study) -> None:
+    if warnings := measurement_warnings(study):
+        raise ValueError(" ".join(warnings))
+
+
 def measure(c: Case, m: Requirement | Objective) -> Row:
     q = m.query
     reason = ""
     actual = None
     unit = ""
+    scope: Row = {}
     try:
         data = query_data(c, q)
-        if q.statistic == "count" and q.where:
-            from .providers import datasets
-
-            source = datasets(c)[q.provider]
-            for field in ("target", "platform", "sensor", "request"):
-                selected = q.where.get(field, [])
-                if selected and set(selected) - {
-                    str(row.get(field)) for row in source if row.get(field) is not None
-                }:
-                    raise ValueError(f"No provider evidence for the selected {field}.")
         col = m.field if q.statistic == "raw" else "value"
         unit = data["units"].get(col, "")
+        scope = data["scope"]
+        if scope["missing"]:
+            raise ValueError(
+                "No provider evidence for the selected "
+                + ", ".join(f"{k} ({', '.join(ids)})" for k, ids in scope["missing"].items())
+            )
         rows = data["rows"]
         if len(rows) == 1 and number(rows[0].get(col)):
             actual = rows[0][col]
@@ -258,7 +269,14 @@ def measure(c: Case, m: Requirement | Objective) -> Row:
         if isinstance(m, Requirement)
         else dict(name=m.name, actual=actual, direction=m.direction)
     )
-    return dict(**row, unit=unit, provider=q.provider, field=m.field, reason=reason)
+    return dict(
+        **row,
+        unit=unit,
+        provider=q.provider,
+        field=m.field,
+        reason=reason,
+        **({"scope": scope} if q.where else {}),
+    )
 
 
 class Evaluation(Contract):
@@ -297,6 +315,7 @@ ASSESS = Capability(
 def estimate_study(study: Study, detail: Detail = "full") -> Row:
     from . import _preflight, campaign
 
+    check_measurements(study)
     total = retained = size = pairs = variants = 0
     for s in study.designs.values():
         est = _preflight(s, study.analysis, detail=detail)

@@ -24,19 +24,28 @@
         <button class="primary" id="save">Save</button>
       </div>
     </header>
+    <nav id="journey" aria-label="Engineering workflow">
+      <div id="stages"></div><span id="work-context"></span><span id="work-state" role="status"></span>
+    </nav>
     <main id="library" class="library">
       <div class="library-title">
         <div>
-          <h1>Scenario library</h1>
-          <p>Create, open, and run your local observation studies.</p>
+          <h1>What do you need to decide?</h1>
+          <p>Start with a synthetic study, or open the scenario editor directly.</p>
         </div>
         <button class="primary" id="new">＋ New scenario</button>
       </div>
+      <section id="questions" aria-label="Engineering questions"></section>
       <div class="example-bar">
         <strong>Coastal observation study</strong>
         <span>Try changing the station elevation mask and compare coverage.</span>
         <button id="example">Open example</button><button id="browse" class="primary">Browse examples</button><button id="trade-open">Trade studies</button>
       </div>
+      <section id="work-library">
+        <div class="section-head"><h2>Continue work</h2>
+        <label class="restore">Open evidence <input type="file" id="restore" accept=".json,.zip"></label></div>
+        <div id="resume-work"></div><p id="restore-message" role="alert"></p>
+      </section>
       <section class="saved">
         <div class="section-head">
           <h2>Saved scenarios</h2>
@@ -58,6 +67,7 @@
         <select id="detail" aria-label="Result detail" title="Full includes geometry samples. Summary keeps windows, planning and delivery."><option value="full">Full</option><option value="summary">Summary</option></select>
         <button class="primary" id="run">Run analysis</button>
         <span id="run-state" role="status"></span>
+        <button id="review-run" hidden>Review results</button>
         <div class="grow"></div>
         <div class="engineering-tools" role="group" aria-label="Engineering">
           <button id="mission-open">Set up mission</button>
@@ -73,6 +83,10 @@
         </div>
       </div>
       <details id="preflight"><summary>Analysis setup</summary></details>
+      <nav id="compact-views" aria-label="Workspace panels">
+        <button id="pane-explorer">Explorer</button><button id="pane-map">Map</button>
+        <button id="pane-properties">Properties</button><button id="pane-results">Results</button>
+      </nav>
       <div class="workspace">
         <aside class="tree-pane" aria-label="Scenario Explorer">
           <div class="pane-title"><h2>Scenario Explorer</h2></div>

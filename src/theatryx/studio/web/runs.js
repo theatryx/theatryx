@@ -92,6 +92,7 @@ export function comparisonHtml(diff, report) {
             c.gained_seconds.toFixed(6) +
             "</td><td>" +
             c.lost_seconds.toFixed(6) +
+            (diff.lost_intervals?.[id]?.length?'<details><summary>Lost intervals</summary>'+diff.lost_intervals[id].map(w=>'<button data-gap="'+esc(id)+'" data-time="'+esc(w.start)+'">'+esc(w.start+" – "+w.end)+'</button>').join("")+'</details>':"")+
             "</td><td>" +
             c.net_seconds.toFixed(6) +
             "</td>"
@@ -99,7 +100,9 @@ export function comparisonHtml(diff, report) {
         "</tr>",
     )
     .join("");
-  return diff.warnings.map((msg) => '<p class="warn">' + esc(msg) + "</p>").join("") +
+  const changed=diff.engineering_changes.filter(c=>typeof c.before==="number"&&typeof c.after==="number");
+  const changes=[...new Set(changed.map(c=>c.field.split(".").at(-1).replaceAll("_"," ")+" "+c.before+" → "+c.after+" "+(c.unit||"")))];
+  return (changes.length?"<strong>"+esc(changes.slice(0,3).join(" · "))+"</strong>":"")+diff.warnings.map((msg) => '<p class="warn">' + esc(msg) + "</p>").join("") +
     diff.resolution_comparison.map((r) =>
       '<p class="' + (r.windows_changed ? 'warn' : '') + '">' +
       esc(r.sensor + " → " + r.target) + " · Search " +

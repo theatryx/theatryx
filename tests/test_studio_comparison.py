@@ -25,6 +25,14 @@ def test_mask_changes_both_pairs_and_cli(
     d["facilities"]["coast"]["minimum_elevation_deg"] = 20
     candidate = run_analysis(Scenario.model_validate(d), "opportunities")
     diff = compare_runs(baseline, candidate)
+    from theatryx.studio.models import Interval
+
+    for target in ("surveyor", "coast"):
+        spans = diff["lost_intervals"][target]
+        assert spans
+        assert sum(Interval.model_validate(span).seconds for span in spans) == pytest.approx(
+            diff["result"]["steps"]["compare"]["output"]["targets"][target]["lost_seconds"]
+        )
     assert diff["changed_settings"]
     rows = diff["engineering_changes"]
     assert len(rows) == 2

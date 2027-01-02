@@ -76,6 +76,8 @@ CSV offers delimiter and rounding controls. JSON includes the query, units, data
 
 The top export defaults to the selected design's coverage. Choose Data Explorer to target another provider or field. Install the optional reports extra for XLSX, Parquet, PDF and PNG. These writers use openpyxl, PyArrow, ReportLab and Pillow respectively, loaded on demand. No cloud services or remote assets are required. Regenerate packaged previews from this revision with `python tools/mission_previews.py` in an editable Studio installation. The preview timestamp records generation time. Compare inputs and unrounded metrics across installations.
 
-### Interpreting filtered counts
+### Interpreting filtered evidence
 
-Data Explorer can return an empty selection. A count used for a requirement or objective needs evidence for each selected target, platform or sensor ID in that provider. A missing ID gives an undetermined measurement, even when zero would meet the limit. Check the unfiltered rows and IDs first. A study cancellation takes effect between designs and campaign variants. Allow an active calculation to finish.
+Data Explorer aggregates the matching rows. Requirements and goals require evidence for each selected target, platform, sensor and request. A missing ID makes a decision measurement undetermined. For a window count, the evaluated pair inventory can establish a genuine zero. An empty continuous series has no minimum, maximum or mean. Check the underlying rows and IDs before choosing a limit.
+
+See [Engineering review](ENGINEERING.md) for the event timescale, command-line report attachment and version 2 export migration.

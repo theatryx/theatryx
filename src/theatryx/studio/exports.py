@@ -9,8 +9,10 @@ import zipfile
 from html import escape
 from typing import Any
 
-from .decisions import StudyResult
+from .decisions import StudyResult, measurement_warnings
+from .portable import VERSION, manifest
 from .providers import DataQuery, Row, number, query_data
+from .verification import VerificationReport, fingerprint
 
 FORMATS = {
     "csv": "text/csv",
@@ -26,28 +28,77 @@ FORMATS = {
 
 
 def safe_cell(v: Any) -> Any:
-    if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")):
+    if isinstance(v, str) and v.lstrip("\ufeff \r\n\t\v\f").lstrip().startswith(
+        ("=", "+", "-", "@")
+    ):
         return "'" + v
     if isinstance(v, (dict, list)):
         return json.dumps(v, ensure_ascii=False)
     return v
 
 
+def changes(rows: list[Row]) -> dict[str, list[str]]:
+    base: dict[tuple[str, str], Row] = {}
+    changed: dict[str, list[str]] = {}
+    for r in rows:
+        key = str(r.get("index", r.get("design")))
+        for c in r.get("checks", []):
+            if not r["level"]:
+                base[key, c["name"]] = c
+            elif (old := base.get((key, c["name"]))) and old["status"] != c["status"]:
+                changed.setdefault(key, []).append(
+                    f"{key} / {c['name']} / L{r['level']} {old['status']} to {c['status']} "
+                    f"(margin {old.get('margin')} to {c.get('margin')} {c.get('unit', '')})"
+                )
+    return changed
+
+
 def table(d: Row) -> list[list[Any]]:
     cols = list(d["units"])
     prec = d["query"]["precision"]
-    return [
-        [safe_cell(k) for k in cols],
-        *[
+    context = {
+        k: safe_cell(d[k])
+        for k in (
+            "export_version",
+            "verification_status",
+            "fingerprint",
+            "definition_sha256",
+            "illustrative",
+            "evidence_scope",
+            "resolution",
+            "warnings",
+        )
+    }
+    headings = [safe_cell(k + (" [" + u + "]" if u else "")) for k, u in d["units"].items()]
+    headers = [*headings, *context, "grid_level", "changed_verdicts"]
+    if len(set(headers)) != len(headers):
+        raise ValueError("Column conflicts with an evidence heading. Choose another alias.")
+    output = [headers]
+    for row in d["rows"]:
+        key = str(row.get("index", d["case"])) if d["version"] == "3" else d["case"]
+        changed = d["changed_verdicts"].get(key, [])
+        if not changed and d["changed_verdicts"] and "index" not in row:
+            changed = ["See changed trial or design IDs " + ", ".join(d["changed_verdicts"])]
+        output.append(
             [
-                round(row[k], prec)
-                if type(row[k]) is float and prec is not None
-                else safe_cell(row[k])
-                for k in cols
+                *[
+                    round(row[k], prec)
+                    if type(row[k]) is float and prec is not None
+                    else safe_cell(row[k])
+                    for k in cols
+                ],
+                *context.values(),
+                safe_cell(row.get("level", "nominal")),
+                safe_cell(changed),
             ]
-            for row in d["rows"]
-        ],
-    ]
+        )
+    if not d["rows"]:
+        output.append(
+            [None] * len(cols)
+            + [safe_cell(v) for v in context.values()]
+            + ["empty", "No matching rows"]
+        )
+    return output
 
 
 def chart(data: Row, y: str) -> tuple[str, list[tuple[int, int]], str, str]:
@@ -70,7 +121,8 @@ def chart(data: Row, y: str) -> tuple[str, list[tuple[int, int]], str, str]:
 def graphic(data: Row, fmt: str, y: str) -> bytes:
     title, xy, lo, hi = chart(data, y)
     labels = [
-        (15, 16, title),
+        (15, 10, title),
+        (15, 36, data["caption"]),
         (5, 72, hi),
         (5, 307, lo),
         (80, 342, "Row 1"),
@@ -102,7 +154,13 @@ def graphic(data: Row, fmt: str, y: str) -> bytes:
 
 
 def export_study(
-    result: StudyResult, fmt: str, q: DataQuery | None = None, case: int = 0, y: str = ""
+    result: StudyResult,
+    fmt: str,
+    q: DataQuery | None = None,
+    case: int = 0,
+    y: str = "",
+    *,
+    verification: VerificationReport | None = None,
 ) -> bytes:
     if fmt not in FORMATS:
         raise ValueError("Unknown format")
@@ -110,8 +168,23 @@ def export_study(
         raise ValueError("Unknown design")
     c = result.cases[case]
     q = q or DataQuery(provider="coverage")
+    from .trades import digest
+
+    if verification and not verification.applies_to(result):
+        raise ValueError("Verification belongs to a different snapshot")
+    report = verification.model_dump() if verification else c._checks_data.get("report", {})
     data = {
         **query_data(c, q),
+        "fingerprint": fingerprint(result),
+        "definition_sha256": digest(result.study.model_dump()),
+        "model_versions": {k: s.model_version for k, s in result.study.designs.items()},
+        "warnings": measurement_warnings(result.study) + c.report.get("warnings", []),
+        "verification": report.get("status", "provisional"),
+        "verification_scope": report.get("scope", []),
+        "issues": report.get("issues", []),
+        "changed_verdicts": changes(report.get("convergence", [])),
+        "illustrative": True if result.study.example_id else "unspecified",
+        "evidence_scope": f"{c.name} / {q.provider}",
         "case": c.name,
         "created": result.created,
         "study": result.study.name,
@@ -122,19 +195,37 @@ def export_study(
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("study.json", result.model_dump_json())
-            if "report" in c._checks_data:
-                archive.writestr("verification.json", json.dumps(c._checks_data["report"]))
+            if report:
+                archive.writestr("verification.json", json.dumps(report))
+            archive.writestr(
+                "README.txt",
+                "Open this ZIP in Studio with Open evidence. Review study.json for the original definition and inputs. "
+                "Check verification.json when present. The manifest checks file integrity. Authorship is unverified. "
+                "Replay with the same trusted model versions. Complete raw results are in study.json.",
+            )
             for suffix in ("csv", "json", "html"):
-                archive.writestr("selection." + suffix, export_study(result, suffix, q, case, y))
+                archive.writestr(
+                    "selection." + suffix,
+                    export_study(result, suffix, q, case, y, verification=verification),
+                )
             for i, _ in enumerate(result.cases):
                 archive.writestr(
                     f"design-{i + 1}/requirements.csv",
-                    export_study(result, "csv", DataQuery(provider="requirements"), i),
+                    export_study(
+                        result,
+                        "csv",
+                        DataQuery(provider="requirements"),
+                        i,
+                        verification=verification,
+                    ),
                 )
                 archive.writestr(
                     f"design-{i + 1}/windows.csv",
-                    export_study(result, "csv", DataQuery(provider="windows"), i),
+                    export_study(
+                        result, "csv", DataQuery(provider="windows"), i, verification=verification
+                    ),
                 )
+            manifest(archive, data["fingerprint"], data["verification"])
         return buf.getvalue()
     summary = [
         [
@@ -155,7 +246,9 @@ def export_study(
         result.study.name,
         result.study.objective,
         result.created,
-        result.conclusion,
+        result.conclusion
+        if data["verification"] == "verified" and not data["warnings"]
+        else "Nominal results only. Recommendation withheld.",
         f"Selection — {c.name} / {q.provider}",
         json.dumps(data["input_sha256"]),
     ]
@@ -189,6 +282,32 @@ def render_table(
     data: Row, fmt: str, q: DataQuery, y: str, summary: list[list[Any]], notes: list[str]
 ) -> bytes:
     """Render a prepared selection without re-executing the underlying study."""
+    data["export_version"] = VERSION
+    scope = data["verification_scope"]
+    data["resolution"] = (
+        (scope[0] if scope else "No verification") if isinstance(scope, list) else scope
+    ) or "No verification"
+    data["verification_status"] = (
+        "review required"
+        if any("Ambiguous measurement" in w for w in data["warnings"])
+        else data["verification"]
+    )
+    data["caption"] = (
+        f"Export v{VERSION} | {data['verification_status']} | "
+        f"{'nominal + refinements' if q.provider in ('convergence', 'verification') else 'nominal'} | "
+        f"illustrative: {data['illustrative']} | {data['fingerprint'][:16]} | "
+        f"{len(data['changed_verdicts'])} with verdict changes"
+    )
+    notes = [
+        data["caption"],
+        *data["warnings"],
+        *notes,
+        data["fingerprint"],
+        data["definition_sha256"],
+        json.dumps(data["verification_scope"]),
+        *data["issues"],
+        *[item for group in data["changed_verdicts"].values() for item in group],
+    ]
     if fmt == "json":
         return json.dumps(data, allow_nan=False, ensure_ascii=False).encode()
     if fmt == "csv":
@@ -283,6 +402,7 @@ def render_table(
             try:
                 heading, points, low, high = chart(data, y)
                 pdf.showPage()
+                pdf.drawString(45, 540, data["caption"])
                 pdf.drawString(45, 520, heading)
                 pdf.drawString(45, 490, "Rows in query order, range " + low + " to " + high)
                 for x, v in points:

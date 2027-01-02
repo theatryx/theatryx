@@ -22,13 +22,19 @@ if TYPE_CHECKING:
 
 def _display(result: TradeResult, key: str) -> Row:
     report = result.verification
+    from .decisions import measurement_warnings
+
     return dict(
         id=key,
+        warnings=measurement_warnings(result.study.base),
         study=result.study.model_dump(),
         created=result.created,
         designs=result.designs,
         verification=dict(
-            status=report["status"], issues=report["issues"], scope=report.get("scope", "")
+            status=report["status"],
+            issues=report["issues"],
+            scope=report.get("scope", ""),
+            minimum_event_s=report.get("minimum_event_s"),
         ),
         trials=query_trade(result, "trials"),
         selection=result.selection,
@@ -49,12 +55,17 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
         db.execute(
             "CREATE TABLE IF NOT EXISTS trades(id TEXT PRIMARY KEY,name TEXT,created TEXT,data BLOB)"
         )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS trade_history(id TEXT PRIMARY KEY, parent TEXT, summary TEXT, fingerprint TEXT)"
+        )
         if op == "list":
             db.row_factory = sqlite3.Row
             return {
                 "items": [
                     dict(r)
-                    for r in db.execute("SELECT id,name,created FROM trades ORDER BY rowid DESC")
+                    for r in db.execute(
+                        "SELECT t.id,t.name,t.created,h.parent,h.summary,h.fingerprint FROM trades t LEFT JOIN trade_history h ON t.id=h.id ORDER BY t.rowid DESC"
+                    )
                 ]
             }
         with active_job(data) as job:
@@ -92,7 +103,11 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                     return FORMATS[fmt], blob
                 if op == "verify":
                     result = verify_trade(
-                        result, models=lib.models, cancel=job.event.is_set, progress=job.progress
+                        result,
+                        minimum_event_s=data.get("minimum_event_s"),
+                        models=lib.models,
+                        cancel=job.event.is_set,
+                        progress=job.progress,
                     )
                 elif op == "compare":
                     result = compare_trade(
@@ -137,5 +152,30 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
             db.execute(
                 "INSERT INTO trades VALUES(?,?,?,?)",
                 (uid, result.study.base.name, result.created, raw),
+            )
+            change = {
+                "run": "Original",
+                "verify": "Verification",
+                "import": "Imported",
+                "compare": "Reassessed",
+            }[op]
+            if data.get("selection"):
+                change = "Choice recorded · " + data["selection"]["design"]
+            elif op == "compare":
+                units = trade_units(result)
+                changed = [f"{k} {v} {units.get(k, '')}" for k, v in data.get("limits", {}).items()]
+                if data.get("compliance_pct") is not None:
+                    changed.append(f"joint {data['compliance_pct']}%")
+                change += " · " + ", ".join(changed)
+            pareto = sum(d["classification"] == "Pareto optimal" for d in result.designs)
+            label = f"{change} · {pareto} Pareto · {result.verification['status']}"
+            db.execute(
+                "INSERT INTO trade_history VALUES(?,?,?,?)",
+                (
+                    uid,
+                    data.get("id") if op in ("compare", "verify") else None,
+                    label,
+                    result.fingerprint,
+                ),
             )
             return display

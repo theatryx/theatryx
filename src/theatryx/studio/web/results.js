@@ -176,7 +176,19 @@ export function resultPanel(api, safe, download, inspect, open) {
       if (!p) { empty.push(esc(name) + " · No evaluated pair"); continue; }
       const out = gaps ? p : report.result.steps[key].output;
       const items = gaps ? out.gaps : samples ? out.samples : out.windows;
-      if (!items.length) empty.push(esc(name) + " · No " + view.toLowerCase() + " detected");
+      if(!items.length){
+        let text=esc(name)+" · No "+view.toLowerCase()+" detected";
+        if(!gaps&&!samples){
+          const config=s.analyses[report.analysis_id],span=config.interval||s.interval;
+          text+=" · Evaluated "+esc(span.start+" – "+span.end)+" at "+esc(config.settings.search_step_s)+" s search spacing. A shorter event may have been missed. ";
+          const margin=x=>Math.min(x.elevation_margin_deg,x.sensor_margin_deg);
+          const best=out.samples?.reduce((a,b)=>Number.isFinite(margin(b))&&(!a||margin(b)>margin(a))?b:a,null);
+          if(best)text+="Best sampled minimum of elevation and sensor margins "+angle(margin(best))+"° at "+esc(best.time)+'. <button data-geometry="'+esc(key)+'">Inspect geometry</button> ';
+          else text+="Choose Full for sampled geometry. ";
+          text+='<button data-spacing>Review search spacing</button>';
+        }
+        empty.push(text);
+      }
       items.forEach((w, index) => {
         const fields = samples ?
           [name, w.time, w.elevation_deg, w.off_axis_deg, w.elevation_margin_deg, w.sensor_margin_deg, w.limiting_constraint, w.observable ? "Yes" : "No"] :
@@ -260,6 +272,8 @@ export function resultPanel(api, safe, download, inspect, open) {
   body.onclick = (event) => {
     const b = event.target.closest("button");
     if (!b) return;
+    if(b.hasAttribute("data-spacing"))return $("configure").click();
+    if(b.dataset.geometry){filters.Geometry=b.dataset.geometry;return choose("Geometry")}
     if (b.dataset.sort != null) {
       const col = Number(b.dataset.sort), [last, order] = sorts[view] || [1, 1];
       sorts[view] = [col, last === col ? -order : 1];
@@ -287,7 +301,7 @@ export function resultPanel(api, safe, download, inspect, open) {
   };
 
   return {
-    reset, clock,
+    reset, clock,choose,
     failed(message) { failure = message; render(); },
     markStale(value) { stale = value; failure = null; render(); },
     show(snapshot, key, name, outdated) {

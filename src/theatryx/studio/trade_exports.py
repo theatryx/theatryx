@@ -43,6 +43,11 @@ def trade_units(result: TradeResult) -> dict[str, str]:
 def export_trade(
     result: TradeResult, fmt: str, provider: str = "designs", y: str = "", *, design: str = ""
 ) -> bytes:
+    from .decisions import measurement_warnings
+    from .exports import changes
+    from .portable import manifest
+    from .trades import digest
+
     if fmt not in FORMATS:
         raise ValueError("Unknown format")
     if fmt == "zip":
@@ -68,6 +73,7 @@ def export_trade(
                 if query_trade(result, p):
                     z.writestr(p + ".csv", export_trade(result, "csv", p))
             z.writestr("report.html", export_trade(result, "html"))
+            manifest(z, result.fingerprint, result.verification["status"])
         return out.getvalue()
     rows = query_trade(result, provider)
     if design:
@@ -91,6 +97,14 @@ def export_trade(
         fingerprint=result.fingerprint,
         selection=result.selection,
         verification=result.verification["status"],
+        verification_scope=result.verification.get("scope", "No refinements"),
+        definition_sha256=digest(result.study.model_dump()),
+        changed_verdicts=changes(result.verification["rows"]),
+        illustrative=bool(result.study.base.example_id)
+        or any(u.illustrative for u in result.study.uncertainty),
+        evidence_scope=provider + " / " + (design or "all designs"),
+        issues=result.verification["issues"],
+        warnings=measurement_warnings(result.study.base),
         assumptions=[u.model_dump() for u in result.study.uncertainty],
     )
     notes = [

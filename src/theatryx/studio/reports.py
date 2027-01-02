@@ -250,6 +250,16 @@ def compare_runs(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
                     "windows_changed": first != last,
                 }
             )
+    # The complement of (baseline gaps union candidate coverage) within the shared interval.
+    inputs = ComparisonInputs.model_validate(data)
+    lost = {}
+    for name, base in inputs.baseline.targets.items():
+        candidate = inputs.candidate.targets.get(name)
+        if base and candidate:
+            lost[name] = [
+                w.model_dump()
+                for w in ranges(inputs.interval, [*base.gaps, *candidate.covered]).gaps
+            ]
     hashes_a, hashes_b = a["result"]["input_sha256"], b["result"]["input_sha256"]
     return {
         "interval": data["interval"],
@@ -263,6 +273,7 @@ def compare_runs(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
             for message in report.get("warnings", [])
         ],
         "engineering_changes": changes,
+        "lost_intervals": lost,
         "resolution_comparison": resolution,
         "changed_settings": any(c["field"].startswith("pairs.") for c in changes)
         or a["scenario"]["analyses"][a["analysis_id"]]
@@ -281,9 +292,14 @@ def artifact(report: dict[str, Any], kind: str) -> tuple[str, bytes]:
                 "target_id",
                 "entry_utc",
                 "exit_utc",
-                "duration_s",
+                "duration_s [s]",
                 "clipped_start",
                 "clipped_end",
+                "export_version",
+                "verification_status",
+                "grid_level",
+                "mission_sha256",
+                "evidence_scope",
             ]
         )
         for key, pair in report["pairs"].items():
@@ -297,6 +313,11 @@ def artifact(report: dict[str, Any], kind: str) -> tuple[str, bytes]:
                         w["duration_s"],
                         w["clipped_start"],
                         w["clipped_end"],
+                        "2",
+                        "provisional",
+                        "nominal",
+                        report["result"]["mission_sha256"],
+                        "Detected windows only",
                     ]
                 )
         return "text/csv; charset=utf-8", stream.getvalue().encode()
@@ -318,7 +339,7 @@ def artifact(report: dict[str, Any], kind: str) -> tuple[str, bytes]:
             + name
             + "</title><h1>"
             + name
-            + "</h1>"
+            + "</h1><p>Export v2 · Provisional · nominal grid</p>"
             + "".join(
                 "<p><strong>" + html.escape(w) + "</strong></p>" for w in report.get("warnings", [])
             )

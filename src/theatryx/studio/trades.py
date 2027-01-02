@@ -143,6 +143,13 @@ class TradeResult(Contract):
             or not self.selection.get("reason", "").strip()
         ):
             raise ValueError("Choose a design and record a rationale")
+        if self.selection and "index" in self.selection:
+            index = int(self.selection["index"])
+            if (
+                not 0 <= index < len(self.trials)
+                or self.trials[index]["design"] != self.selection["design"]
+            ):
+                raise ValueError("Selected trial belongs to another design")
         v = self.verification
         if (
             v.get("status") not in ("verified", "provisional", "inconclusive")
@@ -295,11 +302,22 @@ def _grid(spec: TradeStudy) -> Iterator[Row]:
                 index += 1
 
 
+def _resolved(study: TradeStudy, models: ModelRegistry) -> TradeStudy:
+    from .decisions import check_measurements
+
+    spec = TradeStudy.model_validate(study.model_dump())
+    check_measurements(spec.base)
+    models.check(spec.base.models)
+    # JSON transports can serialize 300.0 as 300. Use the pinned contract for types.
+    spec.base.models[:] = [models.select(m.identity.id, m.parameters) for m in spec.base.models]
+    return spec
+
+
 def preview_trade(
     study: TradeStudy, *, models: ModelRegistry | None = None, cancel: Cancel = never
 ) -> Row:
-    spec = TradeStudy.model_validate(study.model_dump())
     models = models or ModelRegistry()
+    spec = _resolved(study, models)
     allowed = fields(spec.base, models)
     for path, u in [(p, a.unit) for a in spec.axes for p in a.paths] + [
         (v.path, v.unit) for v in spec.uncertainty
@@ -399,8 +417,8 @@ def run_trade(
 ) -> TradeResult:
     from .trade_analysis import classify
 
-    study = TradeStudy.model_validate(study.model_dump())
     models = models or ModelRegistry()
+    study = _resolved(study, models)
     view = preview_trade(study, models=models, cancel=cancel)
     rows = []
     for row in _grid(study):

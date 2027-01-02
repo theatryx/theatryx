@@ -1,5 +1,12 @@
 # Changes
 
+## 0.0.7 · Engineering correctness and usability (candidate)
+
+- Reject shared names with conflicting measurements. Check selected objects across all decision statistics. Resolve numeric inputs through the enabled model contract.
+- Record event timescales and probe coverage. Withhold unresolved zero-contact and under-resolved decisions. The SDK, CLI and Studio support a minimum event duration.
+- Start with a question or the direct editor. Recover study and trade drafts, sort designs, retain trial-specific context, inspect signed margins and return from a replay.
+- [Migrate standalone evidence to layout 2](docs/ENGINEERING.md#reading-and-migrating-exports). Restore validated study and trade snapshots or evidence ZIPs in Studio. Existing study and trade schema versions remain readable.
+
 ## 0.0.6
 
 - Compare design grids, shared draws and trusted per-trial post-delivery calculations using version 3 trade definitions.

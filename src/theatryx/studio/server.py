@@ -322,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
                 "progress.js",
                 "startup.js",
                 "mission.js",
+                "journey.js",
                 "trades.js",
                 "extensions.js",
                 "mission.css",
@@ -356,9 +357,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self.local():
             return
+        restoring = urlsplit(self.path).path == "/api/mission/restore"
         if (
             self.headers.get("X-Theatryx") != "studio"
             or self.headers.get_content_type() != "application/json"
+            and not (restoring and self.headers.get_content_type() == "application/zip")
         ):
             self.reply({"error": "Studio JSON request required"}, 403)
             return
@@ -368,10 +371,20 @@ class Handler(BaseHTTPRequestHandler):
             limit = (
                 MAX_INPUT * 4 // 3 + 4 * 1024**2 if action == "/api/stk/preview" else MAX_BYTES * 2
             )
+            if restoring:
+                from .portable import LIMIT, restore
+
+                limit = LIMIT
             if not 0 < length <= limit:
                 self.reply({"error": "Request exceeds the Studio document limit"}, 413)
                 return
-            data = json.loads(self.rfile.read(length))
+            payload = self.rfile.read(length)
+            if len(payload) != length:
+                raise ValueError("Incomplete upload")
+            if restoring:
+                self.reply(restore(self.library, payload))
+                return
+            data = json.loads(payload)
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object")
             if action.startswith("/api/mission/"):
@@ -606,7 +619,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"error": str(exc)}, 409 if exc.code == "save_conflict" else 422)
         except ValidationError as exc:
             self.reply({"error": validation_message(exc)}, 422)
-        except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            OverflowError,
+            RecursionError,
+            IndexError,
+        ) as exc:
             self.reply({"error": str(exc)}, 400)
         except (OSError, sqlite3.Error) as exc:
             self.reply({"error": str(exc)}, 500)
