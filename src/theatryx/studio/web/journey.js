@@ -25,7 +25,39 @@ export function journey(request,go,resume){
   const run=fn=>async()=>{try{await fn()}catch(err){report(err)}};
   $("stages").innerHTML=stages.map(s=>'<button id="stage-'+s.toLowerCase()+'" aria-label="'+s+' stage">'+s+'</button>').join("");
   $("questions").innerHTML=questions.map(([key,title,help])=>'<button id="ask-'+key+'"><strong>'+title+'</strong><small>'+help+'</small></button>').join("");
-  for(const [key] of questions)$("ask-"+key).onclick=run(()=>go("Question",key));
+  const buttons=[...$("stages").querySelectorAll("button")];
+  // Prevent a second navigation from overtaking the requested definition or snapshot.
+  let loading=false;
+  async function opening(fn){
+    if(loading)throw Error("Wait for the selected work to open.");
+    loading=true;
+    buttons.forEach(el=>el.disabled=true);
+    $("stages").setAttribute("aria-busy","true");
+    try{return await fn()}
+    finally{
+      buttons.forEach(el=>el.disabled=false);
+      $("stages").removeAttribute("aria-busy");
+      loading=false;
+    }
+  }
+  $("stages").onkeydown=ev=>{
+    const i=buttons.indexOf(ev.target);
+    if(i<0||ev.altKey||ev.ctrlKey||ev.metaKey)return;
+    const offset={ArrowRight:1,ArrowLeft:-1}[ev.key];
+    if(!offset)return;
+    ev.preventDefault();
+    buttons[(i+offset+buttons.length)%buttons.length].focus();
+  };
+  function jump(after){
+    if(after.nextElementSibling?.classList.contains("workflow-jump"))return;
+    const shortcut=document.createElement("button");
+    shortcut.className="workflow-jump";
+    shortcut.textContent="Go to workflow steps";
+    shortcut.onclick=()=>buttons.find(el=>el.hasAttribute("aria-current"))?.focus();
+    after.after(shortcut);
+  }
+  jump($("m-title"));
+  for(const [key] of questions)$("ask-"+key).onclick=run(()=>opening(()=>go("Question",key)));
   for(const s of stages)$("stage-"+s.toLowerCase()).onclick=run(async()=>{
     if($("mission").querySelector("progress"))throw Error("Finish or cancel the calculation first.");
     await go(s);
@@ -43,7 +75,7 @@ export function journey(request,go,resume){
     const file=ev.target.files[0];ev.target.value="";
     if(!file)return;
     const msg=$("restore-message");msg.textContent="Checking evidence…";
-    try{const data=await restore(file);msg.textContent="";await resume(data.kind,data)}
+    try{await opening(async()=>{const data=await restore(file);msg.textContent="";await resume(data.kind,data)})}
     catch(err){msg.textContent=err.message}
   };
   let refresh=0;
@@ -59,7 +91,7 @@ export function journey(request,go,resume){
       (item.draft?'<button id="discard-'+i+'">Discard draft</button>':"")+'</div>').join("")||'<p>Study drafts and completed snapshots will appear here.</p>';
     items.forEach((item,i)=>{
       $("resume-"+i).title=[item.updated||item.created,item.fingerprint,item.parent&&"Parent "+item.parent].filter(Boolean).join(" · ");
-      $("resume-"+i).onclick=run(async()=>resume(item.kind,await request(item.draft?"draft/open":item.kind==="trade"?"trade/open":"open",{id:item.id}),item.draft));
+      $("resume-"+i).onclick=run(()=>opening(async()=>resume(item.kind,await request(item.draft?"draft/open":item.kind==="trade"?"trade/open":"open",{id:item.id}),item.draft)));
       if(item.draft)$("discard-"+i).onclick=run(async()=>{
         if(!confirm("Discard the draft of "+item.name+"? Saved snapshots are preserved."))return;
         const response=await request("draft/save",{...item,seq:item.seq+1,data:null});
@@ -68,7 +100,7 @@ export function journey(request,go,resume){
       });
     });
   }
-  return {stage,home:run(home)};
+  return {stage,home:run(home),opening,jump};
 }
 
 // Drafts contain partial form values separately from validated, immutable snapshots.

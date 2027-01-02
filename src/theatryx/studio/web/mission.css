@@ -187,3 +187,7 @@ body:has(#mission[open]) :is(#editor,#library,#file-actions,#scenario-title,#sav
   .top #file-actions{flex-wrap:nowrap}
   #scenario-title{min-width:70px}
 }
+
+#mission .workflow-jump{position:absolute;z-index:5}
+#mission .workflow-jump:not(:focus){width:1px;height:1px;min-height:0;padding:0;clip-path:inset(50%);overflow:hidden}
+#mission .workflow-jump:focus{inset:6px auto auto 12px;background:var(--forest);color:white}

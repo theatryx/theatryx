@@ -1,8 +1,11 @@
 """Check the installed trade workflow with a disposable Studio library."""
 
 import argparse
+import json
+import math
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -13,10 +16,15 @@ def main():
     parser.add_argument("--python", type=Path, required=True)
     parser.add_argument("--channel", default="msedge")
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--zoom", action="store_true", help="Use 200% browser zoom")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(exist_ok=True, parents=True)
-    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        tempfile.TemporaryDirectory() as profile,
+        sync_playwright() as pw,
+    ):
         server = subprocess.Popen(
             [
                 args.python.resolve(),
@@ -38,8 +46,22 @@ def main():
         try:
             url = server.stdout.readline().strip().split()[-1]
             assert url.startswith("http://127.0.0.1:")
-            browser = pw.chromium.launch(channel=args.channel)
-            page = browser.new_page(viewport={"width": 1366, "height": 768})
+            viewport = {"width": 1366, "height": 768}
+            if args.zoom:
+                default = Path(profile) / "Default"
+                default.mkdir()
+                level = math.log(2) / math.log(1.2)
+                (default / "Preferences").write_text(
+                    json.dumps({"partition": {"default_zoom_level": {"x": level}}}),
+                    encoding="utf-8",
+                )
+                browser = pw.chromium.launch_persistent_context(
+                    profile, channel=args.channel, headless=True, viewport=viewport
+                )
+                page = browser.new_page()
+            else:
+                browser = pw.chromium.launch(channel=args.channel)
+                page = browser.new_page(viewport=viewport)
             page.set_default_timeout(10000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -51,7 +73,17 @@ def main():
                     else r.abort()
                 ),
             )
+
+            def slow_open(route):
+                # A fast next click must wait for the chosen document to finish opening.
+                time.sleep(0.3)
+                route.continue_()
+
+            page.route(url + "api/mission/trade/fields", slow_open)
+            page.route(url + "api/mission/open", slow_open)
             page.goto(url)
+            if args.zoom:
+                assert page.evaluate("devicePixelRatio === 2 && innerWidth === 683")
 
             def capture(name):
                 if args.screenshots:
@@ -62,10 +94,28 @@ def main():
             capture("home")
             page.press("#ask-network", "Enter")
             page.wait_for_selector("#m-question")
+            expect(page.locator("#stage-design")).to_be_enabled()
             capture("define")
-            page.click("#stage-design")
-            page.click("#stage-analyze")
-            page.click("#m-run")
+
+            def advance(current, following):
+                page.keyboard.press("Tab")
+                expect(page.locator("#mission .workflow-jump:focus")).to_have_count(1)
+                page.keyboard.press("Enter")
+                expect(page.locator("#stage-" + current)).to_be_focused()
+                page.keyboard.press("ArrowRight")
+                expect(page.locator("#stage-" + following)).to_be_focused()
+                page.keyboard.press("Enter")
+
+            advance("define", "design")
+            expect(page.locator("#design-set")).to_be_focused()
+            advance("design", "analyze")
+            expect(page.locator("#run-review")).to_be_focused()
+            page.keyboard.press("Tab")
+            # The scrollable settings table can also receive keyboard focus.
+            if page.evaluate("document.activeElement.matches('#run-review .m-table')"):
+                page.keyboard.press("Tab")
+            expect(page.locator("#review-study")).to_be_focused()
+            page.keyboard.press("Enter")
             page.wait_for_selector("#mt5")
             capture("results")
             page.click("#stage-report")
@@ -96,16 +146,20 @@ def main():
             page.click("#stage-analyze")
             page.click("#tr-run")
             expect(page.locator("#tr-sort0")).to_be_visible(timeout=60000)
-            for w, h in [
-                (1920, 1080),
-                (1440, 900),
-                (1051, 700),
-                (1050, 700),
-                (1024, 720),
-                (1366, 768),
-                (900, 700),
-                (683, 384),
-            ]:
+            for w, h in (
+                [(1920, 1080), (1366, 768)]
+                if args.zoom
+                else [
+                    (1920, 1080),
+                    (1440, 900),
+                    (1051, 700),
+                    (1050, 700),
+                    (1024, 720),
+                    (1366, 768),
+                    (900, 700),
+                    (683, 384),
+                ]
+            ):
                 page.set_viewport_size({"width": w, "height": h})
                 capture("compare-" + str(w))
                 page.press("#tr-sort0", "Enter")
@@ -114,9 +168,11 @@ def main():
                 page.click("#stage-compare")
             page.click("#stage-home")
             page.locator("#resume-work [data-kind=study]").first.click()
+            expect(page.locator("#stage-home")).to_be_enabled()
+            expect(page.locator("#mt5")).to_be_visible()
             expect(page.locator("#m-body")).to_contain_text("Ground network")
             page.click("#stage-home")
-            page.set_viewport_size({"width": 900, "height": 700})
+            page.set_viewport_size(viewport if args.zoom else {"width": 900, "height": 700})
             page.click("#example")
             page.click("#pane-explorer")
             expect(page.locator("#tree")).to_be_visible()

@@ -15,7 +15,7 @@ const keys=rows=>[...new Set(rows.flatMap(r=>Object.keys(r)))];
 const exampleNames={network:"Ground network sizing",delivery:"Camera and downlink",image:"Image to analyst deadline",robustness:"Processing uncertainty",regional:"Regional mission sizing"};
 const descriptions={network:"Start here · Compare stations, elevation masks and blackouts.",delivery:"16 configurations · Inspect delivery without a processing model.",image:"Trade radio power against deadline margin. Requires Ground processing.",robustness:"Replay 25 shared delay samples across three designs. Requires Ground processing.",regional:"Compare four 480-pair days sequentially. Allow several minutes."};
 
-export function tradeWorkspace({api,show,bind,body,download,replay,message,work,stage}){
+export function tradeWorkspace({api,show,bind,body,download,replay,message,work,stage,opening}){
  let st,r,selected=0,other=0,filter="All",sort="",descending=false,provider="designs",axisX,axisY,mode="pareto",busy=false;
  let trial=null, refreshMatrix=null, chartRevision=0;
  const reasons=new Map();
@@ -55,7 +55,7 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
  async function library(){
     st=null;r=null;top("Advanced trade studies","define");
     body.innerHTML='<h2>Choose an engineering question</h2><p>Explore feasible alternatives. You decide which configuration to retain. The examples use synthetic assumptions.</p><div class="m-grid">'+Object.entries(exampleNames).map(([id,name])=>'<button class="chooser" id="tr-'+id+'">'+e(name)+'<small>'+e(descriptions[id])+'</small></button>').join("")+'</div><p>To use your own designs, open Study setup and select <strong>Explore trade</strong>. To enable the installed processing example, launch <code>theatryx studio --enable-model theatryx-example-processing</code>.</p><label>Open definition or snapshot <input id="tr-load" type="file" accept=".json,.zip"></label><h3>Saved trade snapshots</h3><div id="tr-saved"></div>';
-    for(const id of Object.keys(exampleNames))bind("tr-"+id,async()=>edit(await call("example",{example:id})));
+    for(const id of Object.keys(exampleNames))bind("tr-"+id,()=>opening(async()=>edit(await call("example",{example:id}))));
     $("tr-load").onchange=async ev=>{
       try{
         const file=ev.target.files[0];
@@ -72,7 +72,7 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
     const saved=(await call("list")).items;
     if(!$("tr-saved"))return;
     $("tr-saved").innerHTML=saved.map((s,i)=>b("tr-saved-"+i,s.name+" · "+(s.summary?s.summary+" · ":"")+s.created)).join(" ")||"Completed trades appear here.";
-    saved.forEach((s,i)=>bind("tr-saved-"+i,async()=>accept(await call("open",{id:s.id}))));
+    saved.forEach((s,i)=>bind("tr-saved-"+i,()=>opening(async()=>accept(await call("open",{id:s.id})))));
  }
  async function fromStudy(base,detail){
     if(!base.requirements.some(m=>m.mandatory)||base.sweep)throw Error("Add a mandatory requirement and start from a study without a campaign.");

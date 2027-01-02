@@ -80,7 +80,12 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
             return [e(name),e(span.start),e(span.end),a.settings.sample_step_s,a.settings.search_step_s,a.settings.tolerance_s].map(String);
           }))+'<p>'+study.requirements.filter(x=>x.mandatory).length+' mandatory checks · '+study.objectives.length+' ranking goals · '+p.estimated.toLocaleString()+' evaluations.</p>'+
           (p.unavailable.length?'<p class="m-alert">Choose Full for '+e(p.unavailable.join(", "))+'</p>':'<p>Each run creates a new snapshot. Cancellation preserves earlier evidence. Verify before making a selection.</p>');
+       if(!p.unavailable.length){
+         review.insertAdjacentHTML("beforeend",b("review-study","Run this study",true));
+         bind("review-study",()=>$("m-run").click());
+       }
      }
+     if(name==="Design")flow.jump($("design-set"));
      const el=$(name==="Analyze"?"run-review":name==="Design"?"design-set":"m-question");
      el?.scrollIntoView({block:"start"});el?.focus();
      return;
@@ -100,7 +105,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    body.innerHTML="";message("");body.scrollTop=0;
    bind("m-history",history);bind("m-close",close);
  }
- const trades=tradeWorkspace({api,show,bind,body,download,load,message,work,
+ const trades=tradeWorkspace({api,show,bind,body,download,load,message,work,opening:flow.opening,
    stage:(name,text)=>{inTrade=true;flow.stage(name,text)},
    replay:(data,source)=>load(data,null,source)});
  bind("trade-open",trades.library);
