@@ -26,13 +26,13 @@ jobs:
       github.repository == 'theatryx/theatryx' &&
       github.actor_id == '33287856' &&
       github.triggering_actor == 'aneiss1' &&
-      github.ref == 'refs/tags/v0.0.5' &&
+      github.ref == 'refs/tags/v0.0.6' &&
       github.ref_protected
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/project/theatryx/0.0.5/
+      url: https://pypi.org/project/theatryx/0.0.6/
     permissions:
       id-token: write
     steps:
@@ -46,23 +46,23 @@ jobs:
           [[ "$WHEEL_SHA256" =~ ^[0-9a-f]{64}$ && "$SDIST_SHA256" =~ ^[0-9a-f]{64}$ ]]
           mkdir dist
           cd dist
-          wheel=theatryx-0.0.5-py3-none-any.whl
-          source=theatryx-0.0.5.tar.gz
+          wheel=theatryx-0.0.6-py3-none-any.whl
+          source=theatryx-0.0.6.tar.gz
           for file in "$wheel" "$source"; do
             curl --fail --silent --show-error --location --proto '=https' --retry 3 \
-              "https://github.com/theatryx/theatryx/releases/download/v0.0.5/$file" -o "$file"
+              "https://github.com/theatryx/theatryx/releases/download/v0.0.6/$file" -o "$file"
           done
           printf '%s  %s\n' "$WHEEL_SHA256" "$wheel" "$SDIST_SHA256" "$source" | sha256sum --check --strict -
           python3 -I - <<'PY'
           import email, tarfile, zipfile
 
-          with zipfile.ZipFile("theatryx-0.0.5-py3-none-any.whl") as wheel:
-              wheel_meta = wheel.read("theatryx-0.0.5.dist-info/METADATA")
-          with tarfile.open("theatryx-0.0.5.tar.gz") as source:
-              source_meta = source.extractfile("theatryx-0.0.5/PKG-INFO").read()
+          with zipfile.ZipFile("theatryx-0.0.6-py3-none-any.whl") as wheel:
+              wheel_meta = wheel.read("theatryx-0.0.6.dist-info/METADATA")
+          with tarfile.open("theatryx-0.0.6.tar.gz") as source:
+              source_meta = source.extractfile("theatryx-0.0.6/PKG-INFO").read()
           for raw in (wheel_meta, source_meta):
               meta = email.message_from_bytes(raw)
-              if (meta["Name"], meta["Version"], meta["License-Expression"]) != ("theatryx", "0.0.5", "Apache-2.0"):
+              if (meta["Name"], meta["Version"], meta["License-Expression"]) != ("theatryx", "0.0.6", "Apache-2.0"):
                   raise SystemExit("Unexpected distribution identity or license")
           PY
       - name: Publish verified bytes with PyPI Trusted Publishing

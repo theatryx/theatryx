@@ -1,6 +1,6 @@
 # Changes
 
-## 0.0.6 · candidate
+## 0.0.6
 
 - Compare design grids, shared draws and trusted per-trial post-delivery calculations using version 3 trade definitions.
 - Inspect feasibility, Pareto alternatives, threshold changes and sensitivity. Capture a selection with an engineering rationale.
