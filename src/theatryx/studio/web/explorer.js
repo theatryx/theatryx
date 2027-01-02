@@ -6,13 +6,13 @@ const labels = {
   spacecraft: "Spacecraft", fixed: "Ground site"
 };
 
-function platformType(doc, id) {
+export function platformType(doc, id) {
   if (doc.satellites[id]) return "Satellite";
   const type = doc.engineering?.platforms?.[id]?.kind;
   return labels[type] || doc.facilities[id]?.role || "Ground site";
 }
 
-function sensorType(doc, id) {
+export function sensorType(doc, id) {
   const config = doc.engineering?.sensors?.[id];
   if (config?.optics) return "Optical";
   if (config?.radio) return "Radio";

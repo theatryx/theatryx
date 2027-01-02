@@ -323,6 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                 "startup.js",
                 "mission.js",
                 "journey.js",
+                "architecture.js",
                 "trades.js",
                 "extensions.js",
                 "mission.css",

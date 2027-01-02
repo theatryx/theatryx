@@ -108,7 +108,7 @@ export function drafts(request){
   let active=null;
   const pending=new Set();
   const keys=new WeakMap();
-  const inputs=()=>Array.from($("m-body").querySelectorAll("input[id]:not([type=file]),select[id],textarea[id]"));
+  const inputs=()=>Array.from($("m-body").querySelectorAll("input[id]:not([type=file]),select[id],textarea[id]")).filter(el=>!el.closest(".architecture"));
   function track(kind,definition,restored){
     const state=restored||keys.get(definition)||{id:crypto.randomUUID(),seq:0,kind};
     keys.set(definition,state);active={state,definition};
@@ -135,13 +135,22 @@ export function drafts(request){
     const seq=++state.seq;
     const name=(fields["m-name"]||fields["tr-name"]||"Untitled").slice(0,160);
     $("work-state").textContent="Saving draft…";
-    const job=request("draft/save",{id:state.id,seq,kind:state.kind,name,data:{definition,fields}})
-      .then(d=>{if(seq===state.seq&&active?.state===state)$("work-state").textContent=d.saved?"Draft saved":"Draft conflict · save definition"})
-      .catch(()=>{$("work-state").textContent="Draft save failed · save definition"})
+    const view=$("m-body").querySelector(".architecture")?.architectureView?.();
+    const job=request("draft/save",{id:state.id,seq,kind:state.kind,name,data:{definition,fields,view}})
+      .then(d=>{
+        if(seq!==state.seq||active?.state!==state)return false;
+        $("work-state").textContent=d.saved?"Draft saved":"Draft conflict · save definition";
+        return d.saved;
+      })
+      .catch(()=>{
+        if(seq===state.seq&&active?.state===state)$("work-state").textContent="Draft save failed · save definition";
+        return false;
+      })
       .finally(()=>pending.delete(job));
     pending.add(job);
+    return job;
   }
-  $("m-body").addEventListener("input",save);
+  $("m-body").addEventListener("input",ev=>{if(!ev.target.closest(".architecture"))save()});
   window.addEventListener("beforeunload",ev=>{if(pending.size){ev.preventDefault();ev.returnValue=true}});
   return {track,save,leave:()=>{active=null},flush:()=>Promise.all(pending)};
 }

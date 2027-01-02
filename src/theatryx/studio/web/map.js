@@ -1,4 +1,6 @@
-const el = (id) => document.getElementById(id);
+// Keep the editor and study views independent. Only the Cesium script is shared.
+let loading;
+export function createMap(el) {
 const canvas = el("map2"),
   ctx = canvas.getContext("2d");
 const earth = document.createElement("canvas");
@@ -19,7 +21,6 @@ let zoom = 1,
   cy = 0.5,
   drag,
   markers = [],
-  loading,
   generation = 0;
 const rad = Math.PI / 180;
 const plus = (a, b) => a.map((n, i) => n + b[i]);
@@ -309,7 +310,7 @@ function layout() {
   };
 }
 function draw() {
-  if (!scenario || el("editor").hidden) return;
+  if (!scenario || !canvas.isConnected || el("editor").hidden) return;
   if (mode === "3d" && viewer) {
     draw3();
     return;
@@ -492,7 +493,7 @@ async function globe() {
   await loading;
   if (viewer) return;
   const C = window.Cesium;
-  viewer = new C.Viewer("map3", {
+  viewer = new C.Viewer(el("map3"), {
     baseLayer: false,
     baseLayerPicker: false,
     geocoder: false,
@@ -528,7 +529,7 @@ async function globe() {
     destination: C.Cartesian3.fromDegrees(-40, 20, 17000000),
   });
 }
-export async function setMode(next) {
+async function setMode(next) {
   const request = ++generation;
   if (next === "3d") {
     el("map-status").textContent = "Opening globe…";
@@ -553,7 +554,7 @@ export async function setMode(next) {
   }
   draw();
 }
-export function update(doc, data, id, fraction, observed) {
+function update(doc, data, id, fraction, observed) {
   scenario = doc;
   paths = Object.assign(Object.create(null), data);
   selected = id;
@@ -561,7 +562,7 @@ export function update(doc, data, id, fraction, observed) {
   target = observed;
   draw();
 }
-export function locate(id) {
+function locate(id) {
   const p=frame(id);
   if (!p) return false;
   const [lon,lat]=lonlat(p.pos);
@@ -578,19 +579,19 @@ export function locate(id) {
   draw();
   return true;
 }
-export function initMap(pick, request) {
+function initMap(pick, request) {
   onPick = pick;
   footRequest = request;
   new ResizeObserver(draw).observe(el("map-area"));
 }
-export function placeFacility(callback) {
+function placeFacility(callback) {
   setMode("2d");
   placement = callback;
   canvas.classList.add("placing");
   el("place").hidden = false;
   el("map-status").textContent = "Click the map to place the facility";
 }
-export function cancelPlace() {
+function cancelPlace() {
   placement = null;
   canvas.classList.remove("placing");
   el("place").hidden = true;
@@ -658,3 +659,8 @@ el("fit").onclick = () => {
 };
 el("view2").onclick = () => setMode("2d");
 el("view3").onclick = () => setMode("3d");
+return {setMode,update,locate,initMap,placeFacility,cancelPlace};
+}
+
+export const {setMode,update,locate,initMap,placeFacility,cancelPlace} =
+  createMap(id=>document.getElementById(id));

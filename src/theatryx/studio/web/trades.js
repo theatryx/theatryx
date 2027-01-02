@@ -1,3 +1,4 @@
+import {architecture} from "./architecture.js";
 import {restore,eventInput,eventSettings,signed} from "./journey.js";
 import {$,esc as e} from "./forms.js";
 import {button as b,options,table,fmt,formats} from "./explore.js";
@@ -15,7 +16,7 @@ const keys=rows=>[...new Set(rows.flatMap(r=>Object.keys(r)))];
 const exampleNames={network:"Ground network sizing",delivery:"Camera and downlink",image:"Image to analyst deadline",robustness:"Processing uncertainty",regional:"Regional mission sizing"};
 const descriptions={network:"Start here · Compare stations, elevation masks and blackouts.",delivery:"16 configurations · Inspect delivery without a processing model.",image:"Trade radio power against deadline margin. Requires Ground processing.",robustness:"Replay 25 shared delay samples across three designs. Requires Ground processing.",regional:"Compare four 480-pair days sequentially. Allow several minutes."};
 
-export function tradeWorkspace({api,show,bind,body,download,replay,message,work,stage,opening}){
+export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,replay,message,work,stage,opening}){
  let st,r,selected=0,other=0,filter="All",sort="",descending=false,provider="designs",axisX,axisY,mode="pareto",busy=false;
  let trial=null, refreshMatrix=null, chartRevision=0;
  const reasons=new Map();
@@ -104,7 +105,7 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
     st=input;r=null;
     top("Trade study · "+st.base.name,"variables");
     bind("tr-edit",()=>{sync();return edit(structuredClone(st))});
-    body.innerHTML='<h2>'+e(st.base.objective||st.base.name)+'</h2><p>'+Object.keys(st.base.designs).map(e).join(" · ")+'</p><div class="m-row">'+field("tr-name","Study name",st.base.name,"text")+pick("tr-detail","Detail",["summary","full"],st.detail)+'</div><h3>Controlled variables</h3><p>Each row adds a grid dimension. Linked fields receive the same value. UTC fields use offsets in seconds.</p>'+
+    body.innerHTML='<h2>'+e(st.base.objective||st.base.name)+'</h2><p>'+Object.keys(st.base.designs).map(e).join(" · ")+'</p><div class="m-row">'+field("tr-name","Study name",st.base.name,"text")+pick("tr-detail","Detail",["summary","full"],st.detail)+'</div><div id="trade-architecture"></div><h3>Controlled variables</h3><p>Each row adds a grid dimension. Linked fields receive the same value. UTC fields use offsets in seconds.</p>'+
       st.axes.map((a,i)=>'<div class="m-row">'+field("tr-values-"+i,a.name+" ("+a.unit+")",a.values.join(", "),"text")+'<details><summary>'+a.paths.length+' linked field(s)</summary>'+a.paths.map(e).join("<br>")+'</details>'+b("tr-delete-"+i,"Remove")+'</div>').join("")+
       '<h3>Operating uncertainty</h3>'+st.uncertainty.map((u,i)=>'<p>'+e(u.path+" ("+u.unit+") · "+(u.illustrative?"Illustrative":"Source supplied")+" · "+u.source+" · "+u.applicability+" · "+(u.choices?.join(", ")??(u.low+" to "+u.high+(u.mean!=null?" / mean "+u.mean+", σ "+u.sigma:""))))+" "+b("tr-drop-"+i,"Remove")+'</p>').join("")+
       (st.uncertainty.length?'<div class="m-row">'+field("tr-n","Shared trials",st.count)+field("tr-seed","Seed",st.seed)+'</div>':'<p>No sampling. One run per design.</p>')+
@@ -149,6 +150,13 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
     });
     st.axes.forEach((a,i)=>bind("tr-delete-"+i,()=>{sync();st.axes.splice(i,1);delete st.goals[a.name];return edit(st).then(work.save)}));
     st.uncertainty.forEach((u,i)=>bind("tr-drop-"+i,()=>{sync();st.uncertainty.splice(i,1);if(!st.uncertainty.length)st.count=1;return edit(st).then(work.save)}));
+    const spec=st;
+    architecture($("trade-architecture"),{api,study:spec.base,trade:spec,detail:spec.detail,sync,view:draft?.data.view,
+      full:fullEditor(spec.base),save:async()=>{
+        await edit(spec);
+        $("trade-architecture").scrollIntoView({block:"start"});
+        return work.save();
+      }});
     work.track("trade",st,draft);
     bind("tr-review",preview);
     bind("tr-definition",()=>{sync();download("trade-definition.json",JSON.stringify(st,null,2),"application/json")});
@@ -174,6 +182,12 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
     if(JSON.stringify(st)!==JSON.stringify(candidate))throw Error("Inputs changed during preview. Review the updated workload.");
     r=null;top("Review workload","preview");
     body.innerHTML='<h2>'+p.designs+' designs · '+p.trials+' trials · '+e(p.detail)+'</h2><p>'+fmt(p.estimated)+' estimated evaluations in sequence. Largest trial '+fmt(p.largest)+'. Verification runs two additional finer grids separately. Studio restores JSON and ZIP files up to 64 MiB. Use the SDK to review larger results.</p><p>Each run uses the same declared distributions and draws for every design. A saved trade contains compact evidence. Replay a trial for the full study.</p>'+b("tr-run","Run trade",true)+'<h3>Designs</h3>'+p.design_names.map(e).join("<br>");
+    const review=document.createElement("details");
+    review.className="arch-inspect";
+    review.innerHTML="<summary>Base architecture and controlled inputs</summary><div></div>";
+    $("tr-run").before(review);
+    review.ontoggle=()=>{if(review.open&&review.isConnected&&!review.lastChild.children.length)
+      architecture(review.lastChild,{api,study:candidate.base,trade:candidate,detail:candidate.detail,copy:()=>edit(st)})};
     bind("tr-run",()=>job("run",{study:st,preview:p.definition_sha256},accept));
  }
  async function accept(result){
@@ -217,7 +231,7 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
       '<p>'+d.passed+' passed · '+d.failed+' failed · '+d.unknown+' unresolved</p>'+
       '<label>Compare against<select id="tr-other">'+options(r.designs.map(x=>x.design),second.design)+'</select></label>'+
       table(["Measure","Selected","Compared"],directions().map(k=>[e(heading(k)),fmt(d[k]),fmt(second[k])]))+
-      '<div class="m-row">'+pick("tr-index","Trial",trials.map(t=>String(t.index)),String(trial))+pick("tr-detail-replay","Replay detail",["full","summary"],st.detail)+b("tr-replay","Replay trial")+'</div><div id="tr-reasons"></div>'+
+      '<div class="m-row">'+b("tr-architecture","Inspect trial inputs")+pick("tr-index","Trial",trials.map(t=>String(t.index)),String(trial))+pick("tr-detail-replay","Replay detail",["full","summary"],st.detail)+b("tr-replay","Replay trial")+'</div><div id="tr-reasons"></div>'+
       '<details><summary>Record engineering selection</summary><p>Record a rationale for this configuration. This does not certify feasibility or change the comparison.</p>'+field("tr-reason","Rationale",reasons.get(d.design)||"","text")+b("tr-select","Save selection")+'</details>';
     $("tr-reason").oninput=ev=>reasons.set(d.design,ev.target.value);
     $("tr-other").onchange=ev=>{other=ev.target.selectedIndex;inspect()};
@@ -230,10 +244,12 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
         table(["Requirement","Actual","Margin","Verdict"],checks.map(c=>[e(c.name),fmt(c.actual)+" "+e(c.unit),signed(c.margin),e(c.status)+" "+e(c.reason||"")]))+
         (t.delivered_mb!=null?"<p>Downlinked "+fmt(t.delivered_mb)+" MB</p>":"")+
         (t.minimum_wh!=null?'<p>Min '+fmt(t.minimum_wh)+' Wh · Peak '+fmt(t.peak_mb)+' MB</p>':"")+
-        (Object.keys(t.rejections||{}).length?'<details><summary>'+Object.keys(t.rejections).length+' rejections</summary>'+Object.entries(t.rejections).map(([k,v])=>e(k+" · "+v)).join("<br>")+'</details>':"");
+        (Object.keys(t.rejections||{}).length?'<details><summary>'+Object.keys(t.rejections).length+' rejections</summary>'+Object.entries(t.rejections).map(([k,v],i)=>e(k+" · "+v)+" "+b("tr-request"+i,"Inspect request inputs")).join("<br>")+'</details>':"");
+       Object.keys(t.rejections||{}).forEach((key,i)=>bind("tr-request"+i,()=>inspectTrial(key)));
     };
     $("tr-index").onchange=()=>evidence().catch(err=>message(err.message));
     $("tr-index").onchange();
+    bind("tr-architecture",()=>inspectTrial());
     bind("tr-replay",()=>job("replay",{index:+$("tr-index").value,detail:$("tr-detail-replay").value},data=>{
       const source=r,index=trial;
       return replay(data,{name:st.base.name,design:d.design,index,back:async()=>{
@@ -241,6 +257,31 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
       }});
     }));
     bind("tr-select",()=>job("compare",{selection:{design:d.design,index:String(trial),reason:$("tr-reason").value}},accept));
+ }
+ async function inspectTrial(request){
+    const source=r, index=trial, button=$("tr-architecture");
+    if(!button||index===null)throw Error("Choose a visible trial first.");
+    const resolved=await call("architecture",{index});
+    if(r!==source||trial!==index||!button.isConnected)return;
+    top("Trial "+index+" · "+resolved.architecture,"compare");
+    stage("Design",resolved.architecture+" · trial "+index);
+    body.innerHTML='<div class="m-row">'+b("tr-back","Return to comparison")+'<span>Recorded inputs · '+e(resolved.input_sha256)+'</span></div><div id="trial-architecture"></div>';
+    const back=async()=>{r=source;st=structuredClone(source.study);trial=index;
+      selected=source.designs.findIndex(d=>d.design===source.trials[index].design);
+      await compare()};
+    bind("tr-back",back);
+    const panel=architecture($("trial-architecture"),{api,study:resolved.study,trial:resolved,trade:source.study,detail:source.study.detail,
+      copy:()=>fork(resolved.study,back)});
+    if(request){
+      const doc=resolved.study.designs[resolved.architecture];
+      const input=doc.engineering?.requests?.[request];
+      if(input){
+        panel.reveal(input.sensor);
+        $("trial-architecture").insertAdjacentHTML("beforebegin",'<p class="m-alert">'+
+          e(request+" · "+source.trials[index].rejections[request]+" · Sensor "+input.sensor+" · Target "+input.target)+
+          (input.transfer_via?e(" · Transfer via "+input.transfer_via):"")+'</p>');
+      }
+    }
  }
  function plot(ds,x,y){
     const points=ds.filter(d=>Number.isFinite(d[x])&&Number.isFinite(d[y]));
@@ -417,6 +458,7 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
  }
  function navigate(name){
     if(!st)return library();
+    if(name==="Design"&&r&&$("tr-architecture"))return inspectTrial();
     if(name==="Define"||name==="Design"){
        if($("tr-name"))return $("tr-name").focus();
        return edit(structuredClone(st));

@@ -49,6 +49,14 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
         return trade_example(data["example"], lib.models).model_dump()
     if op == "fields":
         return fields(Study.model_validate(data["base"]), lib.models)
+    if op == "validate":
+        spec = TradeStudy.model_validate(data["study"])
+        available = fields(spec.base, lib.models)
+        paths = [p for a in spec.axes for p in a.paths] + [u.path for u in spec.uncertainty]
+        for path in paths:
+            if path not in available:
+                raise ValueError(f"Review the controlled field {path} before changing this design")
+        return {"valid": True}
     if op == "preview":
         return preview_trade(TradeStudy.model_validate(data["study"]), models=lib.models)
     with closing(sqlite3.connect(lib.db)) as db, db:
@@ -87,6 +95,19 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                 result = TradeResult.model_validate_json(zlib.decompress(entry[0]))
                 if op == "open":
                     return _display(result, key)
+                if op == "architecture":
+                    from .trades import trial_study
+
+                    index = data["index"]
+                    study = trial_study(result, index)
+                    row = result.trials[index]
+                    return dict(
+                        study=study.model_dump(),
+                        index=index,
+                        inputs=row["inputs"],
+                        input_sha256=row["input_sha256"],
+                        architecture=row["architecture"],
+                    )
                 if op == "snapshot":
                     return "application/json", result.model_dump_json().encode()
                 if op == "data":

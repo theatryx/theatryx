@@ -437,6 +437,17 @@ def run_trade(
     )
 
 
+def trial_study(result: TradeResult, index: int) -> Study:
+    """Resolve exactly one recorded trial without loading or running a model."""
+    if type(index) is not int or not 0 <= index < len(result.trials):
+        raise ValueError("Choose a valid trial index")
+    row = result.trials[index]
+    trial = _inputs(result.study, row["architecture"], row["inputs"])
+    if digest(trial.model_dump()) != row["input_sha256"]:
+        raise ValueError("Changed trial inputs")
+    return trial
+
+
 def replay_trade(
     result: TradeResult,
     index: int,
@@ -445,10 +456,5 @@ def replay_trade(
     detail: Detail | None = None,
     cancel: Cancel = never,
 ) -> StudyResult:
-    if type(index) is not int or not 0 <= index < len(result.trials):
-        raise ValueError("Choose a valid trial index")
-    row = result.trials[index]
-    trial = _inputs(result.study, row["architecture"], row["inputs"])
-    if digest(trial.model_dump()) != row["input_sha256"]:
-        raise ValueError("Changed trial inputs")
+    trial = trial_study(result, index)
     return run_study(trial, cancel, models=models, detail=detail or result.study.detail)

@@ -120,4 +120,20 @@ def export_trade(
         [d[k] for k in ("design", "classification", "passed", "failed", "unknown")]
         for d in result.designs
     ]
+    if fmt in {"html", "pdf", "xlsx"}:
+        from .exports import architecture_rows
+
+        summary.extend(architecture_rows(result.study.base))
+        for axis in result.study.axes:
+            summary.append(
+                [
+                    "Controlled variable",
+                    axis.name,
+                    ", ".join(axis.paths),
+                    str(axis.values),
+                    axis.unit,
+                ]
+            )
+        for u in result.study.uncertainty:
+            summary.append(["Uncertainty", u.path, u.model_dump_json()])
     return render_table(data, fmt, q, y, summary, notes)

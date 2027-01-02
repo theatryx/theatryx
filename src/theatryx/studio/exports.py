@@ -9,7 +9,7 @@ import zipfile
 from html import escape
 from typing import Any
 
-from .decisions import StudyResult, measurement_warnings
+from .decisions import Study, StudyResult, measurement_warnings
 from .portable import VERSION, manifest
 from .providers import DataQuery, Row, number, query_data
 from .verification import VerificationReport, fingerprint
@@ -153,6 +153,72 @@ def graphic(data: Row, fmt: str, y: str) -> bytes:
     return stream.getvalue()
 
 
+def architecture_rows(study: Study) -> list[list[Any]]:
+    """Compare input definitions, separately from measured results."""
+    names = list(study.designs)
+    rows: list[list[Any]] = [["Architecture", "Input", "Reference", "Value"]]
+    reference = study.designs[names[0]].model_dump()
+    missing = object()
+
+    def changes(path: str, left: Any, right: Any) -> None:
+        if left == right:
+            return
+        if isinstance(left, dict) and isinstance(right, dict):
+            for k in sorted(left.keys() | right.keys()):
+                changes(path + "." + k, left.get(k, missing), right.get(k, missing))
+            return
+
+        def label(x: Any) -> str:
+            if x is missing:
+                return "Absent"
+            if isinstance(x, (list, dict)):
+                compact = json.dumps(x, ensure_ascii=False)
+                if len(compact) <= 240:
+                    return compact
+                return f"{len(x)} entries (see definition)"
+            return str(x)
+
+        rows.append([name, "Changed " + path, label(left), label(right)])
+
+    for name, scenario in study.designs.items():
+        active = scenario.analyses[study.analysis]
+        rows.append(
+            [name, "Platforms", "", ", ".join([*scenario.satellites, *scenario.facilities])]
+        )
+        rows.append(
+            [
+                name,
+                "Installed sensors",
+                "",
+                ", ".join(f"{k} on {v.platform}" for k, v in scenario.sensors.items()),
+            ]
+        )
+        rows.append([name, "Selected sensors", "", ", ".join(active.sensors)])
+        rows.append([name, "Targets", "", ", ".join(active.targets)])
+        for site, facility in scenario.facilities.items():
+            rows.append([name, site, "Minimum elevation (deg)", facility.minimum_elevation_deg])
+        for sensor_id, sensor in scenario.sensors.items():
+            rows.append([name, sensor_id, "Mount", sensor.mount.model_dump_json(exclude_none=True)])
+        if scenario.engineering:
+            for group in ("platforms", "sensors"):
+                for key, profile in getattr(scenario.engineering, group).items():
+                    settings = profile.model_dump(exclude_none=True)
+                    # Long routes and curves remain in the source definition.
+                    for field, setting in settings.items():
+                        if isinstance(setting, list) and not setting:
+                            continue
+                        text = json.dumps(setting, ensure_ascii=False)
+                        if len(text) > 480:
+                            text = "See definition for " + field
+                        rows.append([name, key, field, text])
+        if name != names[0]:
+            rows.append([name, "Configuration differences", names[0], name])
+            changes("scenario", reference, scenario.model_dump())
+    for model in study.models:
+        rows.append(["Shared model", model.identity.id, "", json.dumps(model.parameters)])
+    return rows
+
+
 def export_study(
     result: StudyResult,
     fmt: str,
@@ -275,6 +341,8 @@ def export_study(
                     ],
                 ]
             )
+    if fmt in {"html", "pdf", "xlsx"}:
+        summary.extend(architecture_rows(result.study))
     return render_table(data, fmt, q, y, summary, notes)
 
 

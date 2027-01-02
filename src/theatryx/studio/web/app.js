@@ -176,7 +176,7 @@ $("review-run").onclick=()=>{
 function openDoc(d, id = null, rev = null, initial = null, keepStudy = false) {
   missionUI.reset(d,keepStudy);
   showPane("explorer");$("review-run").hidden=true;
-  missionExample=null;missionOrigin=null;
+  missionExample=null;missionOrigin=null;$("return-study").hidden=true;
   $("detail").value="full";
   $("guide").hidden = true;
   $("notice").hidden = true;
@@ -1005,7 +1005,7 @@ $("new").onclick = () => {
 };
 let missionExample=null,missionOrigin=null;
 const missionUI=missionWorkspace(api,download,
-  (d,analysis,key,origin)=>guard(()=>{openDoc(d,null,null,analysis);missionExample=key;missionOrigin=origin;explorer()}),
+  (d,analysis,key,origin)=>guard(()=>{openDoc(d,null,null,analysis,!!origin);missionExample=key;missionOrigin=origin;$("return-study").hidden=!origin?.returnToStudy;if(origin?.selected&&kind(origin.selected))select(origin.selected);else explorer()}),
   (r,utc,sensor,target)=>guard(()=>{
     openDoc(r.scenario,null,null,r.analysis_id,true);
     report=r;runInputs=relevant(r.scenario,r.analysis_id);
@@ -1016,9 +1016,22 @@ const missionUI=missionWorkspace(api,download,
     showPane("results");panel.choose(stage==="Compare"?"Compare":"Overview");
     return true;
   });
+$("return-study").onclick=safe(async()=>{
+  if(pending)return notify("Apply or revert edits before returning.");
+  if(!missionOrigin?.returnToStudy)return;
+  const origin=missionOrigin;
+  const returned=JSON.stringify(doc);
+  const stored=await origin.returnToStudy(structuredClone(doc),selected);
+  if(stored&&origin===missionOrigin&&JSON.stringify(doc)===returned){
+    saved=returned;
+    $("save-state").textContent="Study working copy";
+  }
+  if(origin===missionOrigin){missionOrigin=null;$("return-study").hidden=true}
+});
 $("mission-history").onclick=safe(missionUI.history);
 $("mission-view").onclick=safe(missionUI.results);
 $("mission-open").onclick=safe(()=>{
+ if(missionOrigin?.returnToStudy)return $("return-study").click();
  if(pending)return notify("Apply or revert edits before creating a study.");
  return missionUI.current(structuredClone(doc),active,missionExample,missionOrigin);
 });
