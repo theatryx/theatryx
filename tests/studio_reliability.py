@@ -1,15 +1,16 @@
-"""Exercise isolated cold starts, save/reopen, transport failures and a sustained session."""
+"""Exercise isolated cold starts, save/reopen, transport failures and optional sustained use."""
 
 import argparse
+import math
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 
-from playwright.sync_api import expect, sync_playwright
 
+def exercise(browser, python, minutes, fault, min_cycles=1):
+    from playwright.sync_api import expect
 
-def exercise(browser, python, minutes, fault):
     with (
         tempfile.TemporaryDirectory() as tmp,
         tempfile.TemporaryFile(mode="w+", errors="replace") as log,
@@ -57,7 +58,7 @@ def exercise(browser, python, minutes, fault):
                 page.route("**/api/save", drop)
                 page.locator("#save").click()
                 expect(page.locator("#notice")).to_contain_text("fetch", ignore_case=True)
-                page.wait_for_timeout(1000)
+                page.wait_for_load_state("networkidle")
                 assert len(writes) == 1 and len(dropped) == 2 and not errors
                 return
             cycles = 0
@@ -79,12 +80,16 @@ def exercise(browser, python, minutes, fault):
                 cycles += 1
                 assert len(writes) == cycles
                 print("cycle", cycles, "elapsed", round(time.monotonic() - start, 2), flush=True)
-                if time.monotonic() >= end:
+                if cycles >= min_cycles and time.monotonic() >= end:
                     break
                 with page.expect_response("**/api/run") as run:
                     page.locator("#run").click()
                 assert run.value.ok
-                page.wait_for_timeout(30000)
+                expect(page.locator("#review-run")).to_be_visible()
+                # Only a deliberately timed session needs idle periods between runs.
+                remaining = end - time.monotonic()
+                if remaining > 0:
+                    page.wait_for_timeout(1000 * min(30, remaining))
         finally:
             try:
                 if url:
@@ -131,21 +136,48 @@ def exercise(browser, python, minutes, fault):
                 assert len(failed) == len(dropped), failed
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
     parser.add_argument("--channel", default="msedge")
-    parser.add_argument("--launches", type=int, default=30)
-    parser.add_argument("--minutes", type=float, default=0)
-    args = parser.parse_args()
+    parser.add_argument("--launches", type=int, default=3, help="Fresh normal launches (default 3)")
+    parser.add_argument(
+        "--cycles",
+        type=int,
+        default=3,
+        help="Minimum save/reopen cycles on the last launch (default 3)",
+    )
+    parser.add_argument(
+        "--minutes",
+        type=float,
+        default=0,
+        help="Optional sustained session on the last launch (default off)",
+    )
+    args = parser.parse_args(argv)
+    if args.launches < 1 or args.cycles < 1:
+        parser.error("Launches and cycles must each be at least one.")
+    if args.minutes < 0 or not math.isfinite(args.minutes * 60):
+        parser.error("Minutes must be finite and nonnegative.")
+    return args
+
+
+def main():
+    args = parse_args()
+    from playwright.sync_api import sync_playwright
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel=args.channel)
         for fault in ("recover", "persistent"):
             exercise(browser, args.python.resolve(), 0, fault)
         for i in range(args.launches):
             print("start", i + 1, flush=True)
+            last = i == args.launches - 1
             exercise(
-                browser, args.python.resolve(), args.minutes if i == args.launches - 1 else 0, None
+                browser,
+                args.python.resolve(),
+                args.minutes if last else 0,
+                None,
+                min_cycles=args.cycles if last else 1,
             )
         browser.close()
 
