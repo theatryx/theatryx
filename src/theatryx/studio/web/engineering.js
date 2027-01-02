@@ -46,7 +46,41 @@ function loadFiles(form){
     if(node.files[0])form.elements[node.dataset.load].value=await node.files[0].text();
   };
 }
-export function properties(doc,id,save){
+export function dependencies(doc,id,study,trade){
+  const family=new Set([id,...Object.keys(doc.sensors).filter(k=>doc.sensors[k].platform===id)]);
+  const hits=list=>list.some(k=>family.has(k));
+  const analyses=Object.entries(doc.analyses).filter(([,a])=>hits([...a.targets,...a.sensors])).map(([k])=>k);
+  const links=[
+    ...Object.entries(doc.sensors).filter(([k,s])=>s.target===id||s.platform===id).map(([k])=>"Sensor · "+k),
+    ...Object.entries(doc.engineering?.requests||{}).filter(([,r])=>hits([r.target,r.sensor,r.receiver,r.transfer_via])).map(([k])=>"Request · "+k),
+    ...[...study?.requirements||[],...study?.objectives||[]].filter(m=>analyses.includes(study.analysis)||hits(Object.values(m.query.where||{}).flat())).map(m=>"Measure · "+m.name),
+    ...[...trade?.axes||[],...trade?.uncertainty||[],...study?.sweep?.variables||[]].filter(v=>(v.paths||[v.path]).some(path=>hits(path.split(".")))).map(v=>"Controlled · "+(v.name||v.path))
+  ];
+  return '<aside class="eng-links"><b>Analysis participation</b><p>'+esc(analyses.join(", ")||"Inactive")+'</p>'+
+    (links.length?'<details><summary>Dependencies · '+links.length+'</summary>'+links.map(v=>'<p>'+esc(v)+'</p>').join("")+'</details>':"")+
+    '<small>Source · '+esc(doc.sources?.[id]?.file||"Local definition")+'</small></aside>';
+}
+
+function advise(form,controls){
+  const required=new Set("capacity_wh initial_wh reserve_wh idle_w generation_w capacity_mb initial_mb focal_mm pixel_um width_px height_px exposure_ms frequency_mhz tx_dbm tx_gain_dbi rx_gain_dbi loss_db threshold_dbm rate_mbps".split(" "));
+  const positive=new Set("capacity_wh capacity_mb focal_mm pixel_um width_px height_px exposure_ms frequency_mhz rate_mbps max_range_km tracking_deg_s duty_percent slew_deg_s acceleration_deg_s2 max_smear_px max_ground_m".split(" "));
+  const defaults={min_range_km:0,dwell_s:0,cooldown_s:0,active_w:0,data_mbps:0,settle_s:0,duty_percent:100};
+  for(const el of form.querySelectorAll('#fields input[type=number]')){
+    const k=el.name, strict=positive.has(k);
+    if(!["min_sun_deg","threshold_dbm","tx_gain_dbi","rx_gain_dbi","tx_dbm"].includes(k))el.min="0";
+    if(k==="min_sun_deg"){el.min="-90";el.max="90"}
+    if(k==="duty_percent")el.max="100";
+    if(k.endsWith("_px")&&k!=="max_smear_px")el.step="1";
+    const range=k==="min_sun_deg"?"−90 to 90":strict?(el.max?"0 < value ≤ "+el.max:"Above 0"):el.min==="0"?"0 or more":"";
+    const help=document.createElement("small");
+    help.textContent=[controls.some(c=>c.path.endsWith("."+k))?"Trade controlled · base value":"",
+      required.has(k)?"Required if configured":k in defaults?"Default "+defaults[k]:"Optional",range].filter(Boolean).join(" · ");
+    el.after(help);
+    if(strict)el.addEventListener("input",()=>el.setCustomValidity(el.value!==""&&el.valueAsNumber<=0?"Enter a positive value.":""));
+    el.addEventListener("invalid",()=>{el.closest("details").open=true});
+  }
+}
+export function properties(doc,id,save,study,trade,controls=[]){
   const d=upgrade(doc),sensor=d.sensors[id],site=d.facilities[id];
   const group=sensor?d.engineering.sensors:d.engineering.platforms;
   const obj=group[id]||{};
@@ -60,7 +94,7 @@ export function properties(doc,id,save){
     (site?section("Directional mask",table("horizon","Azimuth °, minimum elevation ° · in ascending order",obj.horizon),!!obj.horizon?.length):"")+
     (d.satellites[id]?.orbit?.semimajor_axis_km?section("Orbit dynamics",select("propagator","Propagation",[["","Two-body"],["j2","Secular J2 / mean elements"]],d.satellites[id].orbit.propagator||""),true):"")+
     section("Resources",fieldGroup(obj.power,power)+(!site?select("eclipse","Solar generation",[["off","As supplied"],["on","Scale by illuminated fraction"]],obj.power?.eclipse?"on":"off"):"")+table("generation_profile","Generation steps · seconds into analysis, watts",obj.power?.generation_profile)+fieldGroup(obj.storage,storage),!!(obj.power||obj.storage));
-  modal("Engineering · "+title,warning+additional+section("Operating windows",table("available","Start UTC, end UTC · empty means always available",obj.available,period),!!obj.available?.length),
+  modal("Engineering · "+title,dependencies(doc,id,study,trade)+warning+additional+section("Operating windows",table("available","Start UTC, end UTC · empty means always available",obj.available,period),!!obj.available?.length),
     "Apply engineering settings",async f=>{
       const v={...obj,...fields(f,sensor?instrument:maneuver),available:readTable(f,"available",period)};
       for(const k of Object.keys(sensor?instrument:maneuver))if(f.get(k)==="")delete v[k];
@@ -90,6 +124,7 @@ export function properties(doc,id,save){
       await save(d,id);
     },form=>{
       loadFiles(form);
+      advise(form,controls);
       if(sensor){
         form.oninput=()=>{
           const {pixel_um:p,focal_mm:f,width_px:w,height_px:h}=fields(new FormData(form),optics);
@@ -99,6 +134,7 @@ export function properties(doc,id,save){
         for (const [kind,values] of Object.entries(sampleSettings))$("sample-"+kind).onclick=()=>{
           for(const [key,value] of Object.entries(values)){
             form.elements[key].value=value;
+            form.elements[key].setCustomValidity("");
             form.elements[key].closest("details").open=true;
           }
           form.oninput();
@@ -146,6 +182,7 @@ export function routeEditor(doc,id,api,save,place,kind="aircraft",draft=null){
     },form=>{
       loadFiles(form);
       if(draft)for(const [k,v] of draft)if(typeof v==="string")form.elements[k].value=v;
+      if(!place)form.querySelectorAll("[data-draw]").forEach(b=>b.hidden=true);
       form.querySelectorAll("[data-draw]").forEach(b=>b.onclick=()=>{
         const f=new FormData(form),key=b.dataset.draw;
         $("dialog").close();

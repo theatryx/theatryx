@@ -1,3 +1,4 @@
+import {diagnostics} from "./diagnostics.js";
 import {reference,impactView,loadImpact,overview,investigations,changedInputs} from "./findings.js";
 import {architecture, scopeSummary,inventory} from "./architecture.js";
 import {journey,drafts,eventInput,eventSettings,signed} from "./journey.js";
@@ -28,7 +29,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    if(!$(id))return;
    $(id).onclick=async()=>{message("");try{await fn()}catch(err){message(err.message)}};
  }
- const work=drafts(request),returns=new WeakMap(),experiments=new WeakMap();
+ const work=drafts(request),returns=new WeakMap(),experiments=new WeakMap(),proposals=new WeakMap();
  let inTrade=false,parent=null,restoreDraft=null;
  const flow=journey(request,navigate,resume);
  function fullEditor(base){
@@ -59,6 +60,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    if(!draft)return load(data);
    study=data.data.definition;detail=data.data.fields["m-detail"]||"full";
    if(data.data.view?.reference)experiments.set(study,data.data.view.reference);
+   if(data.data.view?.experiment)proposals.set(study,data.data.view.experiment);
    restoreDraft=data;result=null;await configure();
  }
  async function navigate(name,key){
@@ -173,7 +175,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    const host=document.createElement("div");body.append(host);
    try{
      const baseline=experiments.get(study);
-     const data=await tracked(api,"mission/run",{study,detail,baseline},host);
+     const data=await tracked(api,"mission/run",{study,detail,baseline,experiment:proposals.get(study)},host);
      if(modal.open&&host.isConnected){
        await load(data,result);
        const i=data.cases.findIndex(c=>c.name===activeDesign);
@@ -291,7 +293,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    readModels=setupModels(study,catalog,bind,sync,configure);
    const base=study;
    const panel=architecture($("study-architecture"),{
-     study,api,detail,sync,reference:experiments.get(base),full:fullEditor(base),view:restoreDraft?.data.view,
+     study,api,detail,sync,experiment:proposals.get(base),reference:experiments.get(base),full:fullEditor(base),view:restoreDraft?.data.view,
      save:async()=>{
        study=base;
        await configure();
@@ -305,7 +307,12 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    const referenceName=experiments.get(study);
    if(referenceName){
      $("design-set").insertAdjacentHTML("afterend",'<section class="decision"><div class="m-row"><b>Baseline protected · '+e(referenceName)+'</b>'+b("m-unpin","Release pin")+'</div>Rerun required. Original evidence stays available.'+Object.entries(study.designs).filter(([n])=>n!==referenceName).map(([n,d])=>'<div><b>'+e(n)+'</b>'+changedInputs(study.designs[referenceName],d)+'</div>').join("")+'</section>');
-     bind("m-unpin",async()=>{sync();experiments.delete(study);await configure();work.save()});
+     bind("m-unpin",async()=>{sync();experiments.delete(study);proposals.delete(study);await configure();work.save()});
+   }
+   const proposed=proposals.get(study);
+   if(proposed){
+     holder.textContent="Run experiment";
+     $("design-set").insertAdjacentHTML("beforebegin",'<div class="eng-links"><b>'+e(proposed.action)+'</b> · '+e(proposed.requirement)+'<p>'+e(proposed.evidence)+'</p><small>Review the input differences and workload. No improvement is assumed.</small></div>');
    }
    work.track("study",study,restoreDraft);restoreDraft=null;
    let revision=0;
@@ -327,7 +334,9 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    bind("m-save",()=>{sync();download("study.json",JSON.stringify(study,null,2),"application/json")});
    $("m-file").onchange=async()=>{try{study=await request("validate",{study:JSON.parse(await $("m-file").files[0].text())});await configure()}catch(err){message(err.message)}};
    holder.disabled=false;
-   bind("m-run",async()=>{sync();const p=await request("estimate",{study,detail});
+   bind("m-run",async()=>{sync();
+     if(proposed&&(!study.designs[proposed.source]||!study.designs[proposed.design]))throw Error("Restore the source and candidate or release the experiment pin.");
+     const p=await request("estimate",{study,detail});
      if(p.unavailable.length)throw Error("Choose Full for "+p.unavailable.join(", "));
      if(holder.isConnected&&modal.open)await run()});
    for(const key of ["requirements","objectives"])study[key].forEach((m,i)=>{
@@ -502,7 +511,11 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
       }else if(["windows","geometric","union","gaps","tasks"].includes(id)&&sets.every(s=>s.rows.every(r=>r.start&&(r.end||r.stop))))plot(node,sets,null);
       else if(field||id==="timeline"){
          const y=field||"cumulative_s",req=c.checks.find(m=>m.provider===id&&m.field===y&&m.unit===p.fields[y]);
-         plot(node,sets,y,p.fields[y],req?.limit);
+         const thresholds=new Set(sets.flatMap(s=>s.rows.map(r=>{
+           const profile=result.study.designs[s.name]?.engineering?.platforms?.[r.platform];
+           return y==="battery_wh"?profile?.power?.reserve_wh:y==="storage_mb"?profile?.storage?.capacity_mb:null;
+         })).filter(Number.isFinite));
+         plot(node,sets,y,p.fields[y],req?.limit??(thresholds.size===1?[...thresholds][0]:undefined));
       }else{
          const keys=Object.keys(p.types);
          node.innerHTML=sets.map(s=>'<b>'+e(s.name)+'</b>'+table(keys,s.rows.slice(0,50).map(r=>keys.map(k=>fmt(r[k]))))).join("");
@@ -585,7 +598,14 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    if(!result.id&&[3,5].includes(tab))body.innerHTML="<p>Run the study to create a local snapshot with complete data and exports.</p>";
    else if(tab===0)body.innerHTML=summary(c);
    else if(tab===1)body.innerHTML='<h2>'+e(c.name)+' · '+badge(c.status)+'</h2>'+checks(c)+'<p>Positive margin indicates headroom. Limits are inclusive. Advisory checks do not determine feasibility. Decisions use unrounded values.</p>';
-   else if(tab===2||tab===3)await dashboard(c,tab===3,ticket);
+   else if(tab===2||tab===3){
+     await dashboard(c,tab===3,ticket);
+     if(tab===3&&ticket===generation){
+       const profiles=Object.entries(study.designs[c.name].engineering?.platforms||{});
+       const limits=profiles.flatMap(([k,v])=>[...(v.power?[[e(k),"Battery reserve",fmt(v.power.reserve_wh)+" Wh"]]:[]),...(v.storage?[[e(k),"Storage capacity",fmt(v.storage.capacity_mb)+" MB"]]:[])]);
+       if(limits.length)body.insertAdjacentHTML("afterbegin",table(["Platform","Resource threshold","Limit"],limits));
+     }
+   }
    else if(tab===4){
      body.innerHTML='<h2>'+e(conclusion(c))+'</h2><p>Mandatory checks must pass. Goals are applied from left to right. Equal values tie.</p>'+table(["Rank","Design","Status",...study.objectives.map(m=>m.name+" · "+m.direction),"Blocking limits",""],result.cases.map((d,i)=>[result.ranking.findIndex(g=>g.includes(d.name))+1||"—",e(d.name),badge(d.status),...d.objectives.map(m=>fmt(m.actual)+" "+e(m.unit)),d.checks.filter(m=>m.mandatory&&m.status!=="PASS").map(m=>e(m.name)).join(", "),b("choose"+i,"Inspect")]))+compare()+
       '<h3>Campaign distributions</h3>'+ (Object.keys(c.campaign).length?table(["Metric","Min","P05","Median","P95","Max"],Object.entries(c.campaign).map(([key,r])=>[e(key),...["min","p05","p50","p95","max"].map(k=>fmt(r[k]))]))+"Failed variants · "+c.failures:"No campaign in this study.");
@@ -612,18 +632,21 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    if(result.warnings?.length)body.insertAdjacentHTML("afterbegin",'<p class="m-alert">'+e(result.warnings.join(" "))+'</p>');
    body.insertAdjacentHTML("afterbegin",'<div class="m-caption">'+e(study.name)+' · '+(c.detail==="summary"?"Summary · Rerun in Full for sample and state tables · ":"")+(study.example_id?"Illustrative thresholds · ":"")+(result.id?"Snapshot":"Bundled preview · Run study to save and explore results")+' · '+e(result.created)+'</div>'+c.warnings.map(w=>'<p class="m-alert">'+e(w)+'</p>').join(""));
    const capturedResult=result;
-   async function tryChange(id){
+   async function tryChange(id,proposal=null){
      const next=structuredClone(capturedResult.study),name=c.name;
      if(Object.keys(next.designs).length>=10)throw Error("Edit a copy and remove a design before adding another. Ten designs are supported.");
      let label=name.slice(0,125)+" experiment",i=2;
      while(Object.hasOwn(next.designs,label))label=name.slice(0,125)+" experiment "+i++;
-     next.designs[label]=structuredClone(next.designs[name]);
+     next.designs[label]=proposal?.scenario||structuredClone(next.designs[name]);
+     if(proposal)proposals.set(next,{...proposal.experiment,design:label});
      experiments.set(next,reference(capturedResult).name);
      study=next;
      await configure();
      $("study-architecture").revealInput(label,id||study.analysis);
      flow.stage("Design",label);
      work.save();
+     const edit={selection:"edit",geometry:"edit",capabilities:"engineering",library:"library",editor:"editor"}[proposal?.option.editor];
+     if(edit)$("arch-"+edit)?.click();
    }
    if(result.id&&[0,4,5].includes(tab)){
      body.insertAdjacentHTML("afterbegin",overview(result,c));
@@ -635,7 +658,17 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
      };
      bind("m-pin",()=>annotate({...result.review,baseline:c.name}));
      bind("m-try",()=>tryChange());
-     bind("m-record",()=>annotate({baseline:reference(result).name,candidate:c.name,reason:$("m-rationale").value.trim()}));
+     bind("m-record",()=>annotate({...result.review,baseline:reference(result).name,candidate:c.name,reason:$("m-rationale").value.trim()}));
+     if(c.checks.length){
+       body.querySelector(".decision").insertAdjacentHTML("beforeend",b("m-explore","Diagnostics · Explore solutions"));
+       bind("m-explore",async()=>{await render(1);$("diag-open")?.click()});
+     }
+     const experiment=result.review?.experiment;
+     if(experiment){
+       body.querySelector(".decision").insertAdjacentHTML("beforeend",'<div class="eng-links">Experiment · '+e(experiment.action+" · "+experiment.design+" · "+experiment.outcome)+' '+b("m-keep","Retain experiment")+b("m-reject","Reject experiment")+'</div>');
+       const mark=outcome=>annotate({...result.review,experiment:{...experiment,outcome}});
+       bind("m-keep",()=>mark("retained"));bind("m-reject",()=>mark("rejected"));
+     }
      loadImpact(result,c,call).catch(err=>{if(ticket===generation)message(err.message)});
    }
    if(tab===0||tab===1||tab===4){
@@ -654,6 +687,19 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    if(tab===1){
      const entry=body.querySelector(".arch-inspect");
      const info=investigations(result,c);
+     if(result.id&&c.checks.length){
+       body.insertAdjacentHTML("beforeend",'<div class="m-row">'+b("diag-open","Visual diagnostics · Explore solutions")+'</div><section id="diag-panel"></section>');
+       function showDiagnostics(i){
+         const host=$("diag-panel");
+         diagnostics(host,capturedResult,c,call,proposal=>tryChange(proposal.option.focus,proposal),point,()=>render(6),()=>render(3),message,i);
+         host.scrollIntoView({block:"start"});
+       }
+       bind("diag-open",()=>showDiagnostics(Math.max(0,c.checks.findIndex(x=>x.status!=="PASS"))));
+       c.checks.forEach((check,i)=>{
+         $("m-evidence"+i)?.insertAdjacentHTML("afterend",b("diag-"+i,"Diagnose"));
+         bind("diag-"+i,()=>showDiagnostics(i));
+       });
+     }
      if(info)body.insertAdjacentHTML("beforeend",'<h3>Investigate requirements</h3>'+info);
      c.checks.forEach((check,i)=>{
        const focus=c.diagnostics?.[i]?.focus||study.analysis;

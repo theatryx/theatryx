@@ -231,6 +231,84 @@ def equipment(page, capture):
     print("Shared equipment preview, selection, insertion and undo passed", flush=True)
 
 
+def fleet(page, capture):
+    page.click("#ask-network")
+    page.wait_for_selector("#arch-tree", state="attached")
+    page.click("#stage-design")
+    page.click("#arch-multi")
+    for site in ["coast", "east"]:
+        page.check(f'[data-pick-object="{site}"]')
+    page.click("#arch-group")
+    page.fill('#fields input[name="group"]', "Ground network")
+    page.click("#submit")
+    expect(page.locator("#arch-tree")).to_contain_text("Ground network")
+    page.click("#arch-bulk")
+    page.fill("#fleet-value", "12")
+    page.click("#submit")
+    expect(page.locator("#dialog-heading")).to_have_text("Review changes")
+    capture("bulk")
+    page.click("#submit")
+    expect(page.locator("#arch-undo")).to_be_enabled()
+    page.click("#arch-undo")
+    page.click("#stage-home")
+    print("Local groups and atomic bulk undo passed", flush=True)
+
+
+def solution(page, capture):
+    page.click("#ask-network")
+    page.click("#m-run")
+    page.wait_for_selector("#m-design")
+    page.select_option("#m-design", "Baseline")
+    page.click("#m-explore")
+    expect(page.locator("#diag-events")).to_contain_text("surveyor")
+    page.select_option("#diag-type", "gaps")
+    capture("diagnostics")
+    page.locator("[data-option]").filter(has_text="Eastern tracker").first.click()
+    expect(page.locator('#fields input[value="east_tracker"]')).to_be_checked()
+    page.click("#submit")
+    expect(page.locator("#m-run")).to_have_text("Run experiment")
+    page.click("#m-run")
+    expect(page.locator("#m-impact")).to_contain_text("73.624", timeout=30000)
+    page.click("#m-keep")
+    expect(page.locator(".decision")).to_contain_text("retained")
+    page.click("#stage-home")
+    print("Visual evidence and explicit experiment passed", flush=True)
+
+
+def workbench(page, capture):
+    page.click("#equipment-open")
+    page.click("#eq-new")
+    page.select_option('#fields select[name="category"]', "fixed")
+    page.click("#submit")
+    page.fill('#fields input[name="name"]', "Test station")
+    page.click("#submit")
+    page.click("#eq-attach")
+    page.fill('#fields input[name="name"]', "Test tracker")
+    page.click("#submit")
+    page.click("#eq-settings")
+    expect(page.locator(".eng-links").last).to_contain_text("Analysis participation")
+    page.click("#sample-camera")
+    page.click("#submit")
+    page.click("#eq-member0")
+    capture("bench")
+    page.click("#submit")
+    page.fill('#fields [name="source"]', "Synthetic")
+    page.fill('#fields [name="applicability"]', "Lab")
+    page.click("#submit")
+    expect(page.locator("#dialog-heading")).to_have_text("Equipment saved")
+    page.click("#submit")
+    page.click("#equipment-open")
+    page.fill("#eq-query", "Test station")
+    page.click("#eq-list button")
+    page.click("#eq-usage")
+    expect(page.locator("#eq-used")).to_contain_text("No known")
+    page.click("#eq-archive")
+    page.select_option("#fields [name=collection]", "archived")
+    expect(page.locator("#eq-list")).to_contain_text("Test station")
+    page.keyboard.press("Escape")
+    print("Standalone workbench passed", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
@@ -241,6 +319,7 @@ def main():
     parser.add_argument("--architecture", action="store_true")
     parser.add_argument("--decisions", action="store_true")
     parser.add_argument("--equipment", action="store_true")
+    parser.add_argument("--workbench", action="store_true")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(exist_ok=True, parents=True)
@@ -324,6 +403,10 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
             page.wait_for_selector("#ask-network")
+            if args.workbench:
+                workbench(page, capture)
+                solution(page, capture)
+                fleet(page, capture)
             if args.equipment:
                 equipment(page, capture)
             if args.decisions:

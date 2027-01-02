@@ -1,6 +1,7 @@
+import {fleet} from "./fleet.js";
 import {equipment} from "./equipment.js";
 import {$, esc, modal, menu, facilityForm, satelliteForm, sensorForm, analysisForm} from "./forms.js";
-import {properties as engineering} from "./engineering.js";
+import {properties as engineering, dependencies} from "./engineering.js";
 import {platformType, sensorType, fields, title, value, differences} from "./explorer.js";
 import {createMap} from "./map.js";
 
@@ -114,7 +115,7 @@ export function architecture(host,options) {
     state.id=options.view.id;
     state.phase=options.view.phase||0;
   }
-  host.architectureView=()=>({name:state.name,id:state.id,phase:state.phase,reference:options.reference});
+  host.architectureView=()=>({name:state.name,id:state.id,phase:state.phase,reference:options.reference,experiment:options.experiment});
   host.showObject=(name,id)=>{state.name=name;state.id=id;rerender()};
   const designs=keys(study.designs);
   const name=options.design||state.name;
@@ -213,6 +214,8 @@ export function architecture(host,options) {
   }
   function reveal(id){
     if(state.collapsed)showExplorer(true);
+    layout.reset();
+    pageSize=Infinity;
     find("query").value="";
     find("active").checked=false;
     tree();
@@ -227,26 +230,35 @@ export function architecture(host,options) {
     host.querySelector('[data-object][aria-pressed="true"]')?.focus({preventScroll:true});
   };
   atlasView.pick=reveal;
+  const layout=fleet({doc,study,name:state.name,analysis,api,save,find,active,tree,replace,options});
+  let pageSize=80;
   function tree(){
     const query=find("query").value.toLowerCase().trim();
     const only=find("active").checked;
-    const matches=id=>(!only||active.has(id))&&[id,object(doc,id).name].some(s=>s.toLowerCase().includes(query));
+    const matches=layout.matches;
     function row(id){
       const item=object(doc,id);
       const type=doc.sensors[id]?sensorType(doc,id):doc.analyses[id]?"Analysis":platformType(doc,id);
-      return '<button data-object="'+esc(id)+'" aria-pressed="'+(state.id===id)+'"><b>'+esc(item.name)+'</b><small>'+esc(type)+(active.has(id)?"":" · inactive")+'</small></button>';
+      return '<div class="fleet-row">'+layout.row(id)+'<button data-object="'+esc(id)+'" aria-pressed="'+(state.id===id)+'"><b>'+esc(item.name)+'</b><small>'+esc(type)+(active.has(id)?"":" · inactive")+'</small></button></div>';
     }
-    let html="";
+    const buckets=new Map();
+    let total=0;
     for(const group of ["satellites","facilities","analyses"]){
-      const rows=[];
       for(const id of keys(doc[group])){
-        const sensors=(children.get(id)||[]).filter(k=>matches(k)||(query&&matches(id)&&(!only||active.has(k))));
+        const sensors=(children.get(id)||[]).filter(k=>matches(k)||(query&&matches(id)&&(!only||active.has(k))&&find("mode").value==="all"));
         if(!matches(id)&&!sensors.length)continue;
-        rows.push(row(id)+(sensors.length?'<div class="arch-children">'+sensors.map(row).join("")+'</div>':""));
+        if(++total>pageSize&&id!==state.id&&!sensors.includes(state.id)&&group!=="analyses")continue;
+        const bucket=group==="analyses"?titles[group]:layout.group(id);
+        if(!buckets.has(bucket))buckets.set(bucket,[]);
+        buckets.get(bucket).push(row(id)+(sensors.length?'<div class="arch-children">'+sensors.map(row).join("")+'</div>':""));
       }
-      if(rows.length)html+='<details open><summary>'+titles[group]+' · '+rows.length+'</summary>'+rows.join("")+'</details>';
     }
-    find("tree").innerHTML=html||'<p>No matching objects.</p>';
+    find("tree").innerHTML=[...buckets].map(([key,rows])=>'<details open><summary>'+esc(key)+' · '+rows.length+'</summary>'+rows.join("")+'</details>').join("")||'<p>No matching objects.</p>';
+    if(total>pageSize){
+      find("tree").insertAdjacentHTML("beforeend",button("more","Show more · "+total+" matches"));
+      bind("more",()=>{pageSize+=80;tree()});
+    }
+    layout.bind();
     const rows=Array.from(find("tree").querySelectorAll("[data-object]"));
     for(const el of rows)el.onclick=()=>pick(el.dataset.object);
     if(!rows.length){
@@ -287,15 +299,16 @@ export function architecture(host,options) {
       (task?"":button("role",save?"Edit analysis selection":"View analysis"))+
       '<p>'+esc(source?.file||"Scenario definition")+'</p>'+(source?.kind==="Equipment"?fields(source.fields):"")+relationships+
       (controlledFields.length?'<p class="arch-hint">Controlled by '+esc(controlledFields.map(c=>c.rule).join(" · "))+'</p>':"")+
+      (task?"":dependencies(doc,id,study,trade))+
       fields(item)+
       (settings?'<h4>Engineering settings</h4>'+fields(settings):task?"":'<p>No engineering profile configured.</p>')+
       (missing.length?'<small>Not configured · '+esc(missing.join(", "))+'</small>':"")+
-      opticsSummary(settings?.optics);
+      opticsSummary(settings?.optics)+'<details><summary>Advanced data</summary><pre>'+esc(JSON.stringify({item,settings,source},null,2))+'</pre></details>';
     find("props").scrollTop=0;
     bind("role",()=>{reveal(analysis);if(save)edit("analyses",analysis)});
     bind("edit",()=>edit(type,id));
     bind("publish",()=>equipment(api,{doc,id,publish:true}));
-    bind("engineering",()=>engineering(doc,id,next=>replace(next,id)));
+    bind("engineering",()=>engineering(doc,id,next=>replace(next,id),study,trade,controlledFields));
     bind("attach",()=>edit("sensors",null,id));
     bind("duplicate",()=>duplicate(id));
     bind("remove",()=>remove(id));
@@ -376,6 +389,7 @@ export function architecture(host,options) {
     const pin=options.reference;
     if(pin&&differences(study.designs[pin],next[pin]).length)throw Error("The pinned baseline is protected. Release the pin or edit its copy.");
     if(move==="return"&&!next[name]?.analyses[analysis])throw Error("Restore the study analysis "+analysis+" before returning.");
+    if(options.experiment&&(!next[options.experiment.design]||!next[options.experiment.source]))throw Error("Keep the source and experiment designs or release the pin first.");
     if(move==="return"){
       for(const {id,measure} of references(study)){
         if(kind(study.designs[name],id)&&!kind(next[name],id))throw Error("Restore "+id+" or remove the reference in "+measure+" first.");

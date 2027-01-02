@@ -328,6 +328,8 @@ class Handler(BaseHTTPRequestHandler):
                 "journey.js",
                 "architecture.js",
                 "findings.js",
+                "diagnostics.js",
+                "fleet.js",
                 "equipment.js",
                 "trades.js",
                 "extensions.js",

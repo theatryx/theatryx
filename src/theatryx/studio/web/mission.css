@@ -268,3 +268,34 @@ body:has(#mission[open]) :is(#editor,#library,#file-actions,#scenario-title,#sav
 #dialog .equipment-details summary {cursor:pointer;font-weight:600}
 #dialog .equipment-details pre {white-space:pre-wrap}
 #impact-highlight:not(:empty){padding:6px 0 10px;color:#165b50;font-size:16px}
+
+.eng-links{background:#eff7f4;border-left:3px solid #177769;padding:10px 12px;border-radius:4px;font-size:13px;overflow-wrap:anywhere;margin:8px 0}
+.eng-links p{margin:4px 0}
+#fields .field small{color:#45645e;font-weight:400;line-height:1.4}
+#fields .field input:invalid:not(:focus){border-color:#ab451b}
+#arch-props pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#dialog:has(#eq-list,#eq-used,#eq-settings){width:min(1000px,96vw)}
+.eq-tools{display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:12px 0}
+.eq-tools .field{flex:1;min-width:min(180px,100%)}
+#eq-list{grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr))}
+#eq-list button{border-left:4px solid #197467;padding:16px}
+#eq-list small{margin-top:6px;color:#355854}
+#eq-used,#eq-delta{max-height:250px;overflow:auto}
+.diag-margins{display:grid;gap:4px;margin:10px 0}
+.diag-margins button{display:grid;align-items:center;text-align:left;grid-template-columns:1fr minmax(80px,28%) 1fr;gap:12px;white-space:normal}
+.diag-margins button span:last-child{text-align:right}
+.diag-margins button[aria-pressed=true]{background:#e6f4ef;color:#143f39;outline:1px solid #177769}
+.diag-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px;margin:10px 0;max-height:260px;overflow:auto;padding:3px}
+.diag-options button{text-align:left;white-space:normal;padding:12px;border-left:3px solid #177769}
+.diag-options small{display:block;line-height:1.4;margin-top:6px}
+#diag-view{overflow-wrap:anywhere}
+#diag-events .m-table{max-height:380px;overflow:auto}
+#diag-events svg{max-width:none}
+#diag-view input{max-width:100%}
+
+.fleet-row{display:flex;align-items:center;gap:4px}
+#arch-organize{margin:6px 0;padding:4px 0}
+#arch-organize select{max-width:100%}
+#arch-batch:not([hidden]){display:flex;gap:4px;flex-wrap:wrap}
+#arch-multi{margin-block:4px}
+#fleet-current,.m-table{overflow:auto}

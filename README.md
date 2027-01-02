@@ -1,5 +1,7 @@
 # Theatryx
 
+**0.0.8 development · Engineering design and solution exploration.** [Build equipment, diagnose a failed requirement and test a change](docs/EXPLORATION.md). Review every experiment before running it.
+
 **0.0.7 candidate · Engineering correctness and usability.** [Review the new workflow and evidence format](docs/ENGINEERING.md). From a reviewed checkout, install with `python -m pip install ".[studio,reports]"` and start `theatryx studio`. Choose an engineering question or use **New scenario**. In **Browse examples**, choose a study and select **Inspect architecture** to see its platforms, sensors and engineering settings. Pin a baseline, investigate a failed requirement and test one change in a working copy. Save equipment locally or explicitly publish a revision to a shared folder. The published instructions below remain pinned to 0.0.6.
 
 **Core 0.0.6 · Advanced trade studies** — [Explore alternatives](https://github.com/theatryx/theatryx/blob/v0.0.6/docs/TRADES.md) with design grids, shared uncertainty draws, per-trial models, Pareto comparisons and numerical verification. Install Studio with `python -m pip install "theatryx[studio]==0.0.6"`. Launch `theatryx studio` and choose **Trade studies → Ground network sizing**. Back up your library before upgrading.

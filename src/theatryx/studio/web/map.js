@@ -365,10 +365,27 @@ function draw() {
   }
   markers = [];
   const labels = [];
+  const clusters=new Map();
+  if(objects.length>80){
+    for(const obj of objects){
+      if([selected,target,scenario.sensors[selected]?.platform].includes(obj.id))continue;
+      const [x,y]=xy(lonlat(obj.pos)),cell=Math.floor(x/20)+"/"+Math.floor(y/20);
+      if(!clusters.has(cell))clusters.set(cell,[]);
+      clusters.get(cell).push(obj);
+    }
+  }
   ctx.font = "600 12px Segoe UI, sans-serif";
   for (const obj of objects) {
     const [x, y] = xy(lonlat(obj.pos));
     markers.push({ id: obj.id, x, y });
+    const cell=clusters.get(Math.floor(x/20)+"/"+Math.floor(y/20));
+    if(cell?.length>1&&cell.includes(obj)){
+      if(cell[0]===obj){
+        ctx.fillStyle="#184d44";ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle="#fff";ctx.fillText(String(cell.length),x-ctx.measureText(String(cell.length)).width/2,y+4);
+      }
+      continue;
+    }
     ctx.fillStyle = obj.space ? "#d1f88e" : "#fff";
     ctx.strokeStyle = "#183531";
     ctx.lineWidth = 2;

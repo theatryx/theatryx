@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "theatryx"
-version = "0.0.7"
+version = "0.0.8"
 description = "Local execution of reproducible mission engineering studies"
 readme = "README.md"
 license = "Apache-2.0"

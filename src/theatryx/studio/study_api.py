@@ -163,6 +163,16 @@ def active_job(data: Row) -> Iterator[Job]:
 
 def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     key = data.get("id", "")
+    if op == "bulk":
+        from .equipment import handle_equipment
+        from .exploration import bulk
+
+        profile = (
+            handle_equipment(lib, "get", data["profile"])
+            if data.get("field") == "profile"
+            else None
+        )
+        return bulk(data, profile)
     if op.startswith("equipment/"):
         from .equipment import handle_equipment
 
@@ -302,7 +312,9 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                 if data.get("baseline"):
                     from .insights import validate_review
 
-                    response["review"] = validate_review(result, {"baseline": data["baseline"]})
+                    response["review"] = validate_review(
+                        result, {"baseline": data["baseline"], "experiment": data.get("experiment")}
+                    )
                 raw = zlib.compress(result.model_dump_json().encode())
                 task.check()
                 db.execute(
@@ -387,6 +399,12 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                 for t, value in r["residuals"]
             ]
     review = review_for(lib.db, key, result)
+    if op in ("diagnose", "experiment"):
+        from .exploration import explore
+
+        return explore(
+            result, data, op == "experiment", bool(verified and verified.status != "verified")
+        )
     if op == "impact":
         by_name = {c.name: c for c in result.cases}
         return {"rows": impact(result, by_name[data["baseline"]], by_name[data["candidate"]])}

@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import uuid
+import zlib
+from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -95,6 +98,11 @@ class Component(Contract):
         value = self.model_dump(mode="json", exclude={"payload"})
         return dict(
             value,
+            category=self.payload.profile.kind
+            if self.payload.profile and self.payload.profile.kind
+            else {"satellites": "spacecraft", "facilities": "fixed", "sensors": "sensor"}[
+                self.payload.group
+            ],
             kind=self.payload.kind,
             group=self.payload.group,
             capabilities=sorted(
@@ -343,6 +351,7 @@ def install(doc: Scenario, item: Component, origin: str, args: Row) -> Row:
 
 class Equipment:
     def __init__(self, lib: Library):
+        self.db = lib.db
         base = lib.db.parent
         local = base / "equipment"
         local.mkdir(exist_ok=True)
@@ -369,8 +378,60 @@ class Equipment:
                 raise ValueError("The shared revision differs from its cached copy.")
 
     def handle(self, op: str, args: Row) -> Row:
+        if op == "validate":
+            candidate = Scenario.model_validate(args["scenario"])
+            return extract(candidate, args["object"], args["kind"]).model_dump(mode="json")
+        if op == "archive":
+            if args.get("target") != "local" or type(args.get("archived")) is not bool:
+                raise ValueError("Archive personal equipment only.")
+            entry = self.local.read(args["id"], args["revision"])
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS archived_equipment(id TEXT PRIMARY KEY)")
+                db.execute(
+                    "INSERT OR IGNORE INTO archived_equipment VALUES(?)"
+                    if args["archived"]
+                    else "DELETE FROM archived_equipment WHERE id=?",
+                    (entry.id,),
+                )
+            return {"archived": args["archived"]}
+        if op == "usage":
+            _path(Path("."), args["id"], args["revision"])
+            used = []
+            with closing(sqlite3.connect(self.db)) as db:
+                tables = {
+                    r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                }
+                for table in ("studies", "trades", "scenarios"):
+                    if table not in tables:
+                        continue
+                    for name, raw in db.execute(f"SELECT name,data FROM {table}"):
+                        if table == "scenarios":
+                            designs = [json.loads(raw)]
+                        else:
+                            spec = json.loads(zlib.decompress(raw))["study"]
+                            designs = spec.get("base", spec)["designs"].values()
+                        versions = sorted(
+                            {
+                                source["fields"]["revision"]
+                                for doc in designs
+                                for source in doc.get("sources", {}).values()
+                                if source.get("kind") == ORIGIN
+                                and source.get("fields", {}).get("component") == args["id"]
+                                and source["fields"].get("library") == args["target"]
+                                and "revision" in source["fields"]
+                            }
+                        )
+                        if versions:
+                            used.append(dict(name=name, kind=table, revisions=versions))
+            return {"usage": used}
         if op == "list":
-            items = [dict(v.info(), target="local") for v in self.local.entries()]
+            with closing(sqlite3.connect(self.db)) as db:
+                db.execute("CREATE TABLE IF NOT EXISTS archived_equipment(id TEXT PRIMARY KEY)")
+                hidden = {r[0] for r in db.execute("SELECT id FROM archived_equipment")}
+            items = [
+                dict(v.info(), target="local", archived=v.id in hidden)
+                for v in self.local.entries()
+            ]
             offline = False
             warnings = []
             if self.team and self.cache:

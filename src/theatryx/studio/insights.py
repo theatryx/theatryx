@@ -17,7 +17,18 @@ from .trades import TradeResult
 from .verification import fingerprint
 
 
+class Experiment(Contract):
+    source: str
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    requirement: str
+    action: str
+    evidence: str = Field(max_length=2000)
+    design: str
+    outcome: Literal["evaluated", "retained", "rejected"] = "evaluated"
+
+
 class Review(Contract):
+    experiment: Experiment | None = None
     version: Literal["1"] = "1"
     baseline: str = Field(min_length=1)
     trial: int | None = Field(None, strict=True, ge=0)
@@ -34,12 +45,19 @@ def validate_review(result: StudyResult | TradeResult, raw: Row) -> Row:
             or i >= len(result.trials)
             or result.trials[i]["design"] != review.baseline
             or review.candidate is not None
+            or review.experiment is not None
             or review.reason
         ):
             raise ValueError(
                 "Pin a recorded trial of this design. Use Save selection for a trade decision."
             )
     else:
+        if review.experiment and (
+            review.experiment.design not in result.study.designs
+            or review.experiment.source not in result.study.designs
+            or review.experiment.source == review.experiment.design
+        ):
+            raise ValueError("Keep the experiment and its original design.")
         if review.trial is not None or review.baseline not in result.study.designs:
             raise ValueError("Choose a design from this snapshot.")
         if review.candidate is not None and review.candidate not in result.study.designs:
@@ -574,6 +592,8 @@ def decision_rows(data: Row) -> list[list[Any]]:
             ["Independent reference comparisons attached", data["references"]],
         ]
     )
+    if note.get("experiment"):
+        rows.append(["Experiment origin", json.dumps(note["experiment"], ensure_ascii=False)])
     rows.extend(["Decision basis", s] for s in data["rationale"])
     rows.extend(["Verification issue", str(s)] for s in data["issues"])
     if data["comparisons"]:
