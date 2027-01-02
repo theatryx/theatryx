@@ -82,6 +82,7 @@ def main():
             page.select_option("#m-design", "Alternative")
             expect(body).to_contain_text("UNDETERMINED")
             page.click("#m-config")
+            page.get_by_text("Manage designs and sources", exact=True).click()
             page.click("#m-edit0")
             expect(page.locator("#tree")).to_contain_text("processing")
             page.wait_for_load_state("networkidle")
