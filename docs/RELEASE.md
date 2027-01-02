@@ -1,12 +1,12 @@
-# Verify Core 0.0.6
+# Verify Core 0.0.8
 
 Run the [development checks](../CONTRIBUTING.md) in an isolated environment. Use an empty output directory for each candidate. From the checkout run
 
 ```shell
 python -m build
 python -m twine check --strict dist/*
-python tests/smoke_dist.py dist/theatryx-0.0.6-py3-none-any.whl
-python tests/smoke_dist.py dist/theatryx-0.0.6.tar.gz
+python tests/smoke_dist.py dist/theatryx-0.0.8-py3-none-any.whl
+python tests/smoke_dist.py dist/theatryx-0.0.8.tar.gz
 ```
 
 The build produces a source distribution and builds the wheel from it. Inspect both inventories and third-party notices. Each smoke test installs outside the checkout, exercises the CLI and reproduces the sampled verdict. For an offline test supply `--wheelhouse PATH`. Install the Studio extra from the wheel in another clean environment and run `python tests/studio_browser.py --python PATH_TO_INSTALLED_PYTHON` with Playwright and Chromium available to the test harness.
@@ -27,7 +27,7 @@ Use a disposable library. At 1366×768 and 1920×1080 open View and toggle Explo
 
 Use the same wheel and source archive for every review. Build from a clean checkout with LF text files. Record SHA-256 for both distributions and compare the installed Python files to the checkout. Keep the version, source revision, source fingerprint and archive digest together.
 
-1. For CPython 3.11 through 3.14 on Windows, macOS and Linux, record the system and Python version. Run both smoke tests. Install the Studio wheel in a new environment with `python -m pip install "./dist/theatryx-0.0.6-py3-none-any.whl[studio]"`. Run `python -m pip check`. Confirm `theatryx --version` and that `theatryx.__file__` points inside that environment before running the tests against it.
+1. For CPython 3.11 through 3.14 on Windows, macOS and Linux, record the system and Python version. Run both smoke tests. Install the Studio wheel in a new environment with `python -m pip install "./dist/theatryx-0.0.8-py3-none-any.whl[studio]"`. Run `python -m pip check`. Confirm `theatryx --version` and that `theatryx.__file__` points inside that environment before running the tests against it.
 2. In a separate environment initialize a mission with 0.0.1. Upgrade using the local wheel, validate and rerun the original mission. Expect two visible samples of three. Then add the Studio extra. Keep original libraries and previously exported bundles intact.
 3. On each native desktop use a disposable account with a fresh home directory. Run `theatryx studio --create-launcher DIRECTORY` in the installed environment, using an empty existing directory. Open the generated launcher from the desktop. Confirm the browser connects to loopback, create and save the coastal example, exit with **File → Stop Studio**, relaunch, reopen, rerun offline and stop again. Test both the launcher and the installed [browser workflow](STUDIO.md#dependencies-and-verification). Report failures and unavailable machines separately.
 4. Follow the [comparison and short-pass exercise](STUDIO.md#review-a-comparison-and-refine-an-observation). Compare CLI and SDK outputs, verify the sample and event warnings, and replay the scenario from a saved ZIP in a fresh library. A separate reviewer should repeat the installation and study without coaching. Preserve the historical results and document differences in software and input evidence.
@@ -38,7 +38,7 @@ A candidate remains under review while any of these checks are missing. Review a
 
 Verify Core runs one Ubuntu job on Python 3.12 for pull requests that change code, tests, dependencies, packaging or the workflow, and on manual requests. It installs Core with Studio, runs Ruff lint and executes pytest. Pushes and documentation-only pull requests skip CI. Keep browser checks, type checking, formatting and distribution review local. Record cross-platform results separately.
 
-Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. Publication requires separate owner approval. For 0.0.6, attach the two verified files to the GitHub release for the protected tag. The repository owner dispatches release.yml on that tag with the reviewed SHA-256 digests. The tag-restricted pypi environment uses OIDC to upload those exact files. Recheck both public hashes and install from the index in a fresh environment.
+Record actual results, skipped platforms, native launcher checks and artifact hashes in the review. Review the exact tagged commit, release metadata, license, dependency changes and deployment approvals before any publication. Publication requires separate owner approval. For 0.0.8, attach the two verified files to the GitHub release for the protected tag. The repository owner dispatches release.yml on that tag with the reviewed SHA-256 digests. The tag-restricted pypi environment uses OIDC to upload those exact files. Recheck both public hashes and install from the index in a fresh environment.
 
 ## Extension acceptance
 

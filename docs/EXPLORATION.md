@@ -1,6 +1,6 @@
 # Engineering design and solution exploration · 0.0.8
 
-This is a local development build. Keep a backup of your library before changing installations. From the reviewed source, install with `python -m pip install ".[studio,reports]"` and run `theatryx studio`. The [engineering guide](ENGINEERING.md) covers the existing workflow and evidence controls.
+Keep a backup of your library before changing installations. Install with `python -m pip install "theatryx[studio,reports]==0.0.8"` and run `theatryx studio`. The [engineering guide](ENGINEERING.md) covers the existing workflow and evidence controls.
 
 ## Build equipment before opening a study
 
@@ -13,7 +13,7 @@ This is a local development build. Keep a backup of your library before changing
 
 ## Investigate a network failure
 
-Choose the network question, run the default study and select Baseline. Pin the baseline. Open **Diagnostics · Explore solutions**. Select the longest blackout and compare the 90.995 min gap with the 80 min limit. The center of each margin bar represents zero. Bars are scaled independently. Use the signed values to compare margins.
+Choose **Will another station reduce blackout?** on Home or **Browse examples → Ground network expansion**, run the default study and select Baseline. Pin the baseline. Open **Diagnostics · Explore solutions**. Select the longest blackout and compare the 90.995 min gap with the 80 min limit. The center of each margin bar represents zero. Bars are scaled independently. Use the signed values to compare margins.
 
 Filter the event table to gaps, zoom in and use **Map** for the event time. The timeline gives design context. The requirement and its filtered data determine the verdict. The view shows up to 1,500 events per design and 2,000 resource rows. Use Data Explorer for complete retained rows. Summary runs omit individual samples.
 

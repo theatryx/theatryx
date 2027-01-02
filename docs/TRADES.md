@@ -1,4 +1,4 @@
-# Advanced trade studies · 0.0.7
+# Advanced trade studies · 0.0.8
 
 See [Engineering review](ENGINEERING.md) for navigation, verification scope and the export migration. The original trade definitions use schema 3.
 

@@ -1,4 +1,4 @@
-# Engineering review in Studio 0.0.7
+# Engineering review in Studio 0.0.8
 
 The examples are synthetic. Use the same model versions, UTC interval, object identifiers and constraints when comparing alternatives. Keep a backup of the local library before upgrading.
 

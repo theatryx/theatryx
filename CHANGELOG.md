@@ -1,12 +1,12 @@
 # Changes
 
-## 0.0.8 · Engineering design and solution exploration (development)
+## 0.0.8 · Engineering design and solution exploration
 
 - Create and revise standalone equipment, inspect dependencies and archive personal entries.
 - Review signed margins and UTC events, stage experiments and carry the decision in the evidence ZIP.
 - Filter and organize designs, preview compatible changes together and undo the entire batch.
 
-## 0.0.7 · Engineering correctness and usability (candidate)
+### Engineering correctness and usability (included from the unpublished 0.0.7 candidate)
 
 - Reject shared names with conflicting measurements. Check selected objects across all decision statistics. Resolve numeric inputs through the enabled model contract.
 - Record event timescales and probe coverage. Withhold unresolved zero-contact and under-resolved decisions. The SDK, CLI and Studio support a minimum event duration.
