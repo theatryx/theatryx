@@ -96,6 +96,23 @@ def main():
             page.click("#tr-saved-0")
             expect(page.locator("#tr-index")).to_have_value("6")
             expect(page.locator("#tr-reason")).to_have_value("Ready a full minute early")
+            with page.expect_download() as bundle:
+                page.click("#tr-zip")
+            page.click("#tr-library")
+            page.locator("#tr-load").set_input_files(
+                {
+                    "name": "choice.zip",
+                    "mimeType": "application/zip",
+                    "buffer": bundle.value.path().read_bytes(),
+                }
+            )
+            expect(page.locator("#tr-index")).to_have_value("6")
+            expect(page.locator("#tr-reason")).to_have_value("Ready a full minute early")
+            page.select_option("#tr-detail-replay", "full")
+            page.click("#tr-replay")
+            expect(page.locator("#m-body")).to_contain_text("trial 6 · full replay")
+            page.click("#parent-trade")
+            expect(page.locator("#tr-index")).to_have_value("6")
             page.click("#tr-surface")
             expect(page.locator("#tr-matrix")).to_contain_text("Baseline")
             page.click("#tr-sensitivity")
