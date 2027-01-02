@@ -239,3 +239,32 @@ body:has(#mission[open]) :is(#editor,#library,#file-actions,#scenario-title,#sav
   .arch-layout{grid-template-columns:minmax(0,1fr)}
   .arch-layout>aside{max-height:290px}
 }
+
+.inventory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px 20px;background:#eef6f3;border:1px solid #caddd5;border-radius:7px;padding:12px 15px;font-size:13px;line-height:1.5;margin-block:8px;overflow-wrap:anywhere}
+.inventory b{display:block;color:#165b50;margin-bottom:4px}
+#mission .decision{margin:12px 0;border-left:4px solid #186b60;background:#fff;padding:13px 16px;border-radius:6px;overflow-wrap:anywhere}
+#mission .decision h3,#mission .decision p{margin:4px 0 8px}
+#mission .decision .m-row{margin:8px 0}
+#mission .finding{padding:12px;border-left:3px solid #ae6b19;background:#fff8e9;overflow-wrap:anywhere}
+#mission .finding p{margin:6px 0}
+#mission .decision input{max-width:100%}
+#mission .decision label{min-width:0}
+#mission .decision small{line-height:1.55}
+#mission .input-diff{max-height:260px;overflow:auto}
+#mission .input-diff td{white-space:normal;overflow-wrap:anywhere;max-width:34vw}
+@media(min-width:1051px){.arch-compact .arch-layout{grid-template-columns:minmax(0,1fr) minmax(278px,32%)}}
+@media(max-width:1050px){.arch-compact .arch-layout{grid-template-columns:minmax(0,1fr)}}
+
+#dialog .equipment-data {max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;padding:.65rem;border:1px solid currentColor;border-radius:.4rem}
+#eq-list {display:grid;gap:.5rem;margin-top:1rem}
+#eq-list button {text-align:left;white-space:normal;overflow-wrap:anywhere}
+#eq-list small {display:block}
+
+#dialog .equipment-details {overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+#dialog .equipment-details section {border-top:1px solid #caddd5;padding:12px 0}
+#dialog .equipment-details section>strong {color:#165b50}
+#dialog .equipment-details p {color:#475e5a;font-size:13px;margin:6px 0 2px}
+#dialog .equipment-details details {padding:4px 0 4px 10px}
+#dialog .equipment-details summary {cursor:pointer;font-weight:600}
+#dialog .equipment-details pre {white-space:pre-wrap}
+#impact-highlight:not(:empty){padding:6px 0 10px;color:#165b50;font-size:16px}

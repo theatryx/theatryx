@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .decisions import Study
 from .exports import FORMATS
+from .insights import review_for
 from .providers import Row
 from .study_api import active_job
 from .trade_analysis import compare_trade, query_trade, trade_example, verify_trade
@@ -93,8 +94,10 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                 if not entry:
                     raise ValueError("Unknown trade snapshot")
                 result = TradeResult.model_validate_json(zlib.decompress(entry[0]))
+                if op == "review":
+                    return review_for(lib.db, key, result, data["review"])
                 if op == "open":
-                    return _display(result, key)
+                    return dict(_display(result, key), review=review_for(lib.db, key, result))
                 if op == "architecture":
                     from .trades import trial_study
 
@@ -120,6 +123,7 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                         data["provider"],
                         data.get("y", ""),
                         design=data.get("design", ""),
+                        review=review_for(lib.db, key, result),
                     )
                     return FORMATS[fmt], blob
                 if op == "verify":
@@ -168,6 +172,10 @@ def handle_trade(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
             job.check()
             uid = uuid.uuid4().hex
             display = _display(result, uid)
+            if op in ("verify", "compare"):
+                pin = review_for(lib.db, key, result)
+                if pin:
+                    display["review"] = review_for(lib.db, uid, result, pin)
             raw = zlib.compress(result.model_dump_json().encode())
             job.check()
             db.execute(

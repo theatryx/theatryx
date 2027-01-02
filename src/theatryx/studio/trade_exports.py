@@ -41,10 +41,17 @@ def trade_units(result: TradeResult) -> dict[str, str]:
 
 
 def export_trade(
-    result: TradeResult, fmt: str, provider: str = "designs", y: str = "", *, design: str = ""
+    result: TradeResult,
+    fmt: str,
+    provider: str = "designs",
+    y: str = "",
+    *,
+    design: str = "",
+    review: Row | None = None,
 ) -> bytes:
     from .decisions import measurement_warnings
     from .exports import changes
+    from .insights import decision, decision_rows
     from .portable import manifest
     from .trades import digest
 
@@ -54,6 +61,7 @@ def export_trade(
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("trade.json", result.model_dump_json())
+            z.writestr("decision.json", json.dumps(decision(result, review)))
             z.writestr("definition.json", result.study.model_dump_json(indent=2))
             z.writestr("verification.json", json.dumps(result.verification))
             flag = "".join(
@@ -72,7 +80,7 @@ def export_trade(
             for p in PROVIDERS:
                 if query_trade(result, p):
                     z.writestr(p + ".csv", export_trade(result, "csv", p))
-            z.writestr("report.html", export_trade(result, "html"))
+            z.writestr("report.html", export_trade(result, "html", review=review))
             manifest(z, result.fingerprint, result.verification["status"])
         return out.getvalue()
     rows = query_trade(result, provider)
@@ -123,6 +131,7 @@ def export_trade(
     if fmt in {"html", "pdf", "xlsx"}:
         from .exports import architecture_rows
 
+        summary.extend(decision_rows(decision(result, review)))
         summary.extend(architecture_rows(result.study.base))
         for axis in result.study.axes:
             summary.append(

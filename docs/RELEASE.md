@@ -53,6 +53,7 @@ Follow the [processing walkthrough](../examples/processing/README.md) in a fresh
 Run these from the source distribution using a browser test environment with Playwright and an installed Edge browser. Supply the isolated Studio interpreter under test. Use an equivalent Chromium channel when necessary.
 
 ```shell
+python tests/workflow_browser.py --python PATH_TO_PYTHON --architecture --decisions --equipment
 python tests/studio_reliability.py --python PATH_TO_PYTHON
 python tests/studies_browser.py PATH_TO_PYTHON msedge
 python tests/studio_browser.py --python PATH_TO_PYTHON --channel msedge --screenshots build/screens

@@ -17,6 +17,11 @@ def _parser() -> argparse.ArgumentParser:
 
     configure(commands.add_parser("trade", help="Explore, compare, verify and export designs"))
     studio = commands.add_parser("studio", help="Open the local browser scenario editor")
+    studio.add_argument(
+        "--team-library",
+        type=Path,
+        help="Optional existing shared equipment folder. Studio data stays local.",
+    )
     studio.add_argument("--library", type=Path, help="Directory for the local scenario library")
     studio.add_argument(
         "--create-launcher",
@@ -196,7 +201,13 @@ def main(argv: list[str] | None = None) -> int:
 
                 print(write_launcher(args.create_launcher))
                 return 0
-            serve(args.library, args.port, open_browser=not args.no_browser, models=models)
+            serve(
+                args.library,
+                args.port,
+                open_browser=not args.no_browser,
+                models=models,
+                team_library=args.team_library,
+            )
             return 0
         elif args.command == "verify":
             from .studio import StudyResult, verify_study

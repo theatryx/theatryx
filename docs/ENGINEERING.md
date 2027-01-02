@@ -23,6 +23,30 @@ Choose **Browse examples → Ground network expansion → Inspect architecture**
 - In a trade, review the controlled paths under **Assumptions and inputs**. **Inspect trial inputs** resolves one recorded trial and checks its input digest without replay or model execution. Compare the base value, the sampled or grid input and the resolved setting. **Create design from trial** starts a separate study. Return to the original comparison to inspect other trials.
 - Previews and saved results open read-only. **Edit a copy** creates an editable definition. Rerun and verify before relying on changed inputs. The HTML, PDF and spreadsheet summaries list installed and selected sensors, settings and changes relative to the first design. Refer to the definition for full routes and large tables.
 
+## Explain and test a failure
+
+Run the network example. In **Results**, choose Baseline, **Pin baseline** and **Why did this fail?** Check Surveyor’s longest gap and adjacent contacts in UTC. The eastern tracker is installed but inactive. The 90.995 min blackout exceeds the 80 min limit by 10.995 min. The suggested experiment is a hypothesis.
+
+Choose **Try a change**. Edit the analysis selection in the new design, add the eastern tracker and review the input differences and workload. Run explicitly. The copy should give 73.624 min and a positive margin of 6.376 min. At a 70 min limit, the same measurement fails. Changing the decision rule cannot improve a contact window.
+
+Use **Compare** to inspect other measures, including access and passes. A blank delta means the evidence is missing or incompatible. When several inputs change, use another copy to isolate a factor. Record a selection and rationale separately from the computed verdict. A trade pin records the exact trial. Compare the same uncertainty draw to isolate a design change. Check joint compliance, domination and numerical refinement before retaining an option.
+
+## Reuse equipment
+
+- In **Design**, choose a site, spacecraft or sensor and select **Save to library**. Save a platform alone, its assembly with attached sensors, one sensor, or a configured capability profile. Record the source and limits of applicability. In the direct editor the same actions are under **Add platform**.
+- Open **Equipment library** from Home to inspect, export or import a data-only JSON copy. From a working design, choose an entry, resolve any destination platform or tracking target, and decide whether to select the new sensors in the current analysis. Check the preview before applying. Undo reverses the insertion. Use a compatible destination with engineering enabled for profiles.
+- A revision preserves the old values. Select the previous entry when saving, describe the change and explicitly review the update in each affected study. If a sensor has been renamed or removed, insert a new copy to keep existing references intact. A study carries its resolved values and source revision independently of the library.
+
+For an optional team library, start Studio with an **existing** folder. For example, on Windows, substitute your own shared folder here.
+
+~~~powershell
+theatryx studio --team-library "\\\\server\\share\\Equipment"
+~~~
+
+Keep the Studio database, personal entries and drafts local. Only equipment you explicitly publish goes to the team folder. Anyone with appropriate filesystem write permissions can publish a revision immediately. Use a trusted folder with suitable access controls and backups. A checksum detects changed files but does not authenticate their author.
+
+After a competing write, refresh and review the published revision before retrying. If the folder is unavailable, Studio can still use revisions previously cached on this computer. Save new work locally. Reconnect and choose **Publish a copy** to share it. There is no automatic synchronization. Review the complete contents before sharing, including coordinates and instrument settings.
+
 ## What verification establishes
 
 The original grid and two refinements halve sample spacing, event search spacing and boundary tolerance at each step, subject to the engine minimum. Agreement is numerical stability within the stated scope. No field accuracy follows from it.
@@ -42,6 +66,8 @@ In Python, pass `minimum_event_s=2` to `verify_study` or `verify_trade`. Pass th
 
 ## Reading and migrating exports
 
+Use the evidence ZIP to carry pins, the engineer's rationale and the calculation snapshot together. Its manifest covers the versioned decision.json file. The calculation JSON alone preserves the original inputs and results. Review annotations live separately in Studio and do not change the calculation fingerprint. HTML, PDF and Excel include a decision summary. For long tables consult the ZIP for the complete comparisons and findings. Match optional model dependencies for replay. Inspection does not enable them.
+
 Layout **2** changes newly generated decision exports. The study v1/v2 and trade v3 JSON snapshots are separate contracts. Older snapshots and historical downloads keep their original meanings. Recheck old decisions involving shared names, incomplete selections or absent events. The original bytes are evidence of what ran.
 
 - CSV and Excel selection headers append the effective unit in brackets, for example `longest_gap_seconds [min]` after conversion. Read the declared unit before interpreting a number. Mixed measures carry a row unit. CSV and XLSX use optional requested rounding. Use the snapshot for full precision. A row marked `empty` describes an empty selection.
@@ -52,4 +78,4 @@ Layout **2** changes newly generated decision exports. The study v1/v2 and trade
 
 ## Local reproduction
 
-Run `python -m pytest` in a development installation. Use `python -I verification/acceptance007.py OUTPUT` with Studio and reports installed to compare both interfaces and generate the screening evidence. With a separately reviewed processing example installed, `python -I verification/roundtrip007.py OUTPUT` exercises 1,000 trials, two refinements and restores into fresh libraries. Use a new output directory for a fresh calculation. `tests/workflow_browser.py` and `tests/trade_browser.py` accept `--python` pointing at the installed interpreter and `--channel msedge`. Pass `--architecture` to inspect the 22 previews and exercise design changes, map views, draft recovery and trial inspection. Pass `--zoom --capacity OUTPUT` to the workflow test to repeat both large transfers and Full replay at 200% zoom using the generated evidence. Tests use disposable local libraries.
+Run `python -m pytest` in a development installation. Use `python -I verification/acceptance007.py OUTPUT` with Studio and reports installed to compare both interfaces and generate the screening evidence. With a separately reviewed processing example installed, `python -I verification/roundtrip007.py OUTPUT` exercises 1,000 trials, two refinements and restores into fresh libraries. Use a new output directory for a fresh calculation. `tests/workflow_browser.py` and `tests/trade_browser.py` accept `--python` pointing at the installed interpreter and `--channel msedge`. Pass `--architecture` to inspect the 22 previews and exercise design changes, map views, draft recovery and trial inspection. Add `--decisions --equipment` to the workflow test to exercise a pinned experiment, restored decision and shared folder in temporary storage. Pass `--zoom --capacity OUTPUT` to the workflow test to repeat both large transfers and Full replay at 200% zoom using the generated evidence. Tests use disposable local libraries.

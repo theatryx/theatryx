@@ -1,6 +1,7 @@
+import {equipment} from "./equipment.js";
 import {$, esc, modal, menu, facilityForm, satelliteForm, sensorForm, analysisForm} from "./forms.js";
 import {properties as engineering} from "./engineering.js";
-import {platformType, sensorType} from "./explorer.js";
+import {platformType, sensorType, fields, title, value, differences} from "./explorer.js";
 import {createMap} from "./map.js";
 
 const sessions = new WeakMap();
@@ -11,30 +12,6 @@ const object = (doc,id) => doc[kind(doc,id)]?.[id];
 const profile = (doc,id) => doc.engineering?.[doc.sensors[id]?"sensors":"platforms"]?.[id];
 const button = (id,text,extra="") => '<button type="button" id="arch-'+id+'" '+extra+'>'+esc(text)+'</button>';
 const titles = {satellites:"Spacecraft",facilities:"Sites and vehicles",sensors:"Sensors",analyses:"Analyses"};
-const value = v => v===undefined?"Absent":v===null?"Not set":Array.isArray(v)?(v.length?v.map(x=>typeof x==="object"?JSON.stringify(x):x).join(", "):"None"):typeof v==="object"?JSON.stringify(v):String(v);
-const units = {deg:"°",deg_s:"°/s",deg_s2:"°/s²",ms:"ms",km:"km",s:"s",m:"m",mps:"m/s",w:"W",wh:"Wh",mb:"MB",mbps:"Mbit/s",dbm:"dBm",mhz:"MHz",dbi:"dBi",db:"dB",mm:"mm",um:"µm",px:"px",percent:"%"};
-function title(key) {
-  const ending=keys(units).find(k=>key.endsWith("_"+k));
-  const name=(ending?key.slice(0,-ending.length-1):key).replaceAll("_"," ");
-  return name.charAt(0).toUpperCase()+name.slice(1)+(ending?" ("+units[ending]+")":"");
-}
-function fields(data) {
-  return Object.entries(data).map(([k,v])=>{
-    if(v && typeof v==="object" && !Array.isArray(v))
-      return '<details open><summary>'+esc(title(k))+'</summary>'+fields(v)+'</details>';
-    if(Array.isArray(v)&&v.length && (v.length>8||typeof v[0]==="object"))
-      return '<details><summary>'+esc(title(k))+' · '+v.length+'</summary><pre>'+esc(JSON.stringify(v,null,2))+'</pre></details>';
-    return '<div class="arch-field" data-field="'+esc(k)+'"><span>'+esc(title(k))+'</span><strong>'+esc(value(v))+'</strong></div>';
-  }).join("");
-}
-function differences(before,after,path=[],rows=[]) {
-  if(before===after)return rows;
-  if(before && after && typeof before==="object" && typeof after==="object" && !Array.isArray(before) && !Array.isArray(after)){
-    for(const key of new Set([...keys(before),...keys(after)]))
-      differences(before[key],after[key],[...path,key],rows);
-  } else if(JSON.stringify(before)!==JSON.stringify(after)) rows.push({path,before,after});
-  return rows;
-}
 function selected(doc,analysis) {
   const active=doc.analyses[analysis];
   const ids=new Set([analysis,...active.sensors,...active.targets]);
@@ -112,6 +89,19 @@ function instructions(study,doc,trade,trial) {
   return html;
 }
 
+export function inventory(doc,analysis){
+  const a=doc.analyses[analysis];
+  if(!a)return "";
+  const platforms={...doc.satellites,...doc.facilities};
+  const row=(group,format)=>keys(group).slice(0,5).map(id=>esc(format(id))).join(" · ")+(keys(group).length>5?" …":"");
+  const roles=id=>["power","storage","route","available"].filter(k=>{
+    const v=profile(doc,id)?.[k];return Array.isArray(v)?v.length:!!v;
+  }).join(", ");
+  return '<div class="inventory"><div><b>Platforms · '+keys(platforms).length+'</b>'+row(platforms,id=>platforms[id].name+(roles(id)?" ("+roles(id)+")":""))+'</div>'+
+    '<div><b>Sensors · '+a.sensors.length+' of '+keys(doc.sensors).length+' selected</b>'+row(doc.sensors,id=>doc.sensors[id].name+" ("+sensorType(doc,id)+(a.sensors.includes(id)?"":", inactive")+")")+'</div>'+
+    '<div><b>Targets · '+a.targets.length+'</b>'+a.targets.slice(0,5).map(id=>esc(platforms[id]?.name||id)).join(" · ")+(a.targets.length>5?" …":"")+'</div></div>';
+}
+
 function stateFor(study) {
   if(!sessions.has(study))sessions.set(study,{past:[],future:[],phase:0});
   return sessions.get(study);
@@ -124,7 +114,8 @@ export function architecture(host,options) {
     state.id=options.view.id;
     state.phase=options.view.phase||0;
   }
-  host.architectureView=()=>({name:state.name,id:state.id,phase:state.phase});
+  host.architectureView=()=>({name:state.name,id:state.id,phase:state.phase,reference:options.reference});
+  host.showObject=(name,id)=>{state.name=name;state.id=id;rerender()};
   const designs=keys(study.designs);
   const name=options.design||state.name;
   state.name=designs.includes(name)?name:designs[0];
@@ -140,17 +131,26 @@ export function architecture(host,options) {
   const rerender=()=>architecture(host,{...options,design:null});
   const pills=designs.map((key,i)=>'<button data-design="'+i+'" aria-pressed="'+(key===state.name)+'">'+esc(key)+'</button>').join("");
   const choices=otherNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join("");
-  const tools=save?button("add","+ Platform")+button("clone","Duplicate design")+button("undo","Undo",state.past.length?"":"disabled")+button("redo","Redo",state.future.length?"":"disabled")+button("editor","Open full editor"):copy?button("copy",trial?"Create design from trial":"Edit a copy"):"";
+  const tools=save?button("add","+ Platform")+button("library","Equipment library")+button("clone","Duplicate design")+button("undo","Undo",state.past.length?"":"disabled")+button("redo","Redo",state.future.length?"":"disabled")+button("editor","Open full editor"):copy?button("copy",trial?"Create design from trial":"Edit a copy"):"";
   host.className="architecture";
-  host.innerHTML='<div class="arch-top"><div class="arch-tools">'+pills+'</div><div class="arch-tools">'+tools+'</div></div>'+
+  host.innerHTML=(trade&&save?inventory(doc,analysis):'')+'<div class="arch-top"><div class="arch-tools">'+button("toggle","Explorer",'aria-controls="arch-explorer" aria-expanded="true"')+pills+'</div><div class="arch-tools">'+tools+'</div></div>'+
     '<div class="arch-count"><strong>'+esc(state.name)+'</strong> · '+(keys(doc.satellites).length+keys(doc.facilities).length)+' platforms · '+selectedInputs.sensors.length+' of '+keys(doc.sensors).length+' sensors selected · '+selectedInputs.targets.length+(selectedInputs.targets.length===1?' target · ':' targets · ')+esc(analysis)+
     ' · '+esc(trial?"Trial "+trial.index+" · read only":save?"Working copy · rerun after editing":"Read only")+'</div>'+
     '<div id="arch-status" role="alert"></div><div class="arch-layout">'+
-    '<aside><h4>Architecture</h4><input id="arch-query" type="search" placeholder="Find an object" aria-label="Find an object"><label class="m-inline"><input type="checkbox" id="arch-active"> Active only</label><div id="arch-tree"></div></aside>'+
+    '<aside id="arch-explorer"><h4>Platforms and sensors</h4><input id="arch-query" type="search" placeholder="Find an object" aria-label="Find an object"><label class="m-inline"><input type="checkbox" id="arch-active"> Active only</label><div id="arch-tree"></div></aside>'+
     '<section class="arch-center"><div id="arch-map"></div><div id="arch-ready" role="status"></div><details id="arch-assumptions"><summary>Assumptions and inputs'+(controlled(trade,study).length?" · controlled variables":"")+'</summary></details></section>'+
     '<aside id="arch-props" aria-label="Object properties"></aside></div>'+
     (choices?'<details id="arch-compare"><summary>Compare designs</summary><div class="arch-tools"><label>Compare '+esc(state.name)+' with <select id="arch-other">'+choices+'</select></label><label class="m-inline"><input type="checkbox" id="arch-only" checked> Show differences only</label></div><div id="arch-diff"></div></details>':'');
   host.querySelectorAll("[data-design]").forEach(el=>el.onclick=()=>{state.name=designs[+el.dataset.design];rerender()});
+  function showExplorer(show){
+    state.collapsed=!show;
+    find("explorer").hidden=!show;
+    find("toggle").setAttribute("aria-expanded",String(show));
+    host.classList.toggle("arch-compact",!show);
+    window.dispatchEvent(new Event("resize"));
+  }
+  bind("toggle",()=>showExplorer(state.collapsed));
+  if(state.collapsed)showExplorer(false);
   const assumptions=find("assumptions");
   assumptions.ontoggle=()=>{
     if(assumptions.open&&!assumptions.querySelector("p"))assumptions.insertAdjacentHTML("beforeend",instructions(study,doc,trade,trial));
@@ -212,6 +212,7 @@ export function architecture(host,options) {
     draw();
   }
   function reveal(id){
+    if(state.collapsed)showExplorer(true);
     find("query").value="";
     find("active").checked=false;
     tree();
@@ -256,6 +257,16 @@ export function architecture(host,options) {
   }
   find("query").oninput=tree;
   find("active").onchange=tree;
+  let paired=null;
+  const recorded=options.evaluated?.find(c=>c.name===state.name)?.evaluated;
+  function scope(id){
+    if(id===analysis)return "Analysis";
+    if(!active.has(id))return "Installed · inactive";
+    const matches=p=>p.includes(id)||doc.sensors[p[0]]?.platform===id;
+    const eligible=paired?.some(matches);
+    const tested=recorded?.some(p=>matches([p.sensor,p.target]));
+    return ["Selected",paired?(eligible?"compatible":"no compatible pair"):"",recorded?(tested?"evaluated":"no evaluation recorded"):""].filter(Boolean).join(" · ");
+  }
   function inspect(){
     const id=state.id, item=object(doc,id), type=kind(doc,id);
     const sensor=type==="sensors", task=type==="analyses", platform=!task&&!sensor;
@@ -264,23 +275,26 @@ export function architecture(host,options) {
     const controlledFields=controlled(trade,study).filter(c=>c.path.split(".").includes(id));
     const role=task?"Analysis":sensor?sensorType(doc,id):platformType(doc,id);
     const actions=save?'<div class="arch-tools">'+button("edit","Edit "+(task?"analysis":sensor?"sensor":"platform"))+
-      (task?"":button("engineering","Engineering"))+
+      (task?"":button("engineering","Capabilities and limits")+button("publish","Save to library"))+
       (platform?button("attach","+ Sensor"):"")+
       (task?"":button("duplicate","Duplicate")+button("remove","Remove"))+'</div>':"";
     const absent=task?[]:sensor?["optics","radio"]:["power","storage"];
     const missing=absent.filter(key=>settings?.[key]==null).map(title);
     const requests=Object.entries(doc.engineering?.requests||{}).filter(([,r])=>[r.sensor,r.transfer_via,r.target,r.receiver].includes(id));
     const relationships=task?"":requests.length?'<p>Planner · '+esc(requests.map(([key])=>key).join(", "))+'</p>':"";
-    find("props").innerHTML='<small>'+esc(role)+' · '+(active.has(id)?"In analysis":"Outside analysis")+'</small>'+
+    find("props").innerHTML='<small>'+esc(role)+' · '+'<span id="arch-scope">'+scope(id)+'</span>' +'</small>'+
       '<h4>'+esc(item.name)+'</h4><code>'+esc(id)+'</code>'+actions+
-      '<p>'+esc(source?.file||"Scenario definition")+'</p>'+relationships+
+      (task?"":button("role",save?"Edit analysis selection":"View analysis"))+
+      '<p>'+esc(source?.file||"Scenario definition")+'</p>'+(source?.kind==="Equipment"?fields(source.fields):"")+relationships+
       (controlledFields.length?'<p class="arch-hint">Controlled by '+esc(controlledFields.map(c=>c.rule).join(" · "))+'</p>':"")+
       fields(item)+
       (settings?'<h4>Engineering settings</h4>'+fields(settings):task?"":'<p>No engineering profile configured.</p>')+
       (missing.length?'<small>Not configured · '+esc(missing.join(", "))+'</small>':"")+
       opticsSummary(settings?.optics);
     find("props").scrollTop=0;
+    bind("role",()=>{reveal(analysis);if(save)edit("analyses",analysis)});
     bind("edit",()=>edit(type,id));
+    bind("publish",()=>equipment(api,{doc,id,publish:true}));
     bind("engineering",()=>engineering(doc,id,next=>replace(next,id)));
     bind("attach",()=>edit("sensors",null,id));
     bind("duplicate",()=>duplicate(id));
@@ -295,10 +309,13 @@ export function architecture(host,options) {
     try{
       const result=await api("preflight",{scenario:doc,analysis,detail});
       if(!panel.isConnected)return;
-      const paired=new Set(result.pairs.flat());
-      const unused=[...doc.analyses[analysis].sensors,...doc.analyses[analysis].targets].filter(k=>!paired.has(k));
+      paired=result.pairs;
+      if(find("scope"))find("scope").textContent=scope(state.id);
+      const included=new Set(result.pairs.flat());
+      const unused=[...doc.analyses[analysis].sensors,...doc.analyses[analysis].targets].filter(k=>!included.has(k));
       panel.innerHTML='<b>'+result.pairs.length+' compatible pairs</b> · '+result.excluded+' excluded'+
         (unused.length?'<p>Without a compatible pair · '+esc(unused.join(", "))+'</p>':"")+
+        (recorded?'<p>'+recorded.length+' evaluated pairs in the saved result</p>':'')+
         '<p>'+esc(detail)+' · '+result.estimated.toLocaleString()+' estimated evaluations</p>'+check;
     }catch(err){
       if(!panel.isConnected)return;
@@ -356,6 +373,8 @@ export function architecture(host,options) {
   async function commit(next,name,id,move="edit"){
     if(keys(next).length===0)throw Error("Keep at least one design.");
     if(move!=="return")sync();
+    const pin=options.reference;
+    if(pin&&differences(study.designs[pin],next[pin]).length)throw Error("The pinned baseline is protected. Release the pin or edit its copy.");
     if(move==="return"&&!next[name]?.analyses[analysis])throw Error("Restore the study analysis "+analysis+" before returning.");
     if(move==="return"){
       for(const {id,measure} of references(study)){
@@ -423,7 +442,7 @@ export function architecture(host,options) {
     if(children.get(id)?.length)throw Error("Remove attached sensors first.");
     for(const a of Object.values(doc.analyses))if(a.sensors.includes(id)||a.targets.includes(id))throw Error("Deselect this object in "+a.name+" first.");
     if(Object.values(doc.sensors).some(s=>s.target===id))throw Error("Change the tracking target first.");
-    if(doc.sources?.[id])throw Error("Manage imported source objects in the full editor.");
+    if(doc.sources?.[id]&&doc.sources[id].kind!=="Equipment")throw Error("Manage imported source objects in the full editor.");
     const used=references(study).find(ref=>ref.id===id);
     if(used)throw Error("Remove the reference in "+used.measure+" first.");
     if(Object.values(doc.engineering?.requests||{}).some(r=>[r.sensor,r.transfer_via,r.target,r.receiver].includes(id)))throw Error("Update the observation request in the full editor first.");
@@ -431,10 +450,12 @@ export function architecture(host,options) {
     modal("Remove "+object(doc,id).name+"?","<p>Remove this object from the working design?</p>","Remove",()=>{
       const d=structuredClone(doc);
       delete d[group][id];
+      if(d.sources?.[id]?.kind==="Equipment")delete d.sources[id];
       if(d.engineering)delete d.engineering[group==="sensors"?"sensors":"platforms"]?.[id];
       return replace(d,analysis);
     });
   }
+  bind("library",()=>equipment(api,{doc,id:state.id,analysis,apply:(next,id)=>replace(next,id)}));
   bind("add",()=>menu("Add platform",[
     ["Ground facility","Station, place or target",()=>edit("facilities")],
     ["Satellite","Design orbit",()=>edit("satellites")],

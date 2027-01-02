@@ -193,9 +193,12 @@ export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,repl
  async function accept(result){
     r=result;st=structuredClone(r.study);reasons.clear();trial=null;
     selected=r.designs.findIndex(d=>d.design===r.selection?.design);
+    if(selected<0&&r.review?.baseline){
+       selected=r.designs.findIndex(d=>d.design===r.review.baseline);trial=r.review.trial;
+    }
     if(selected<0)selected=Math.max(0,r.designs.findIndex(d=>d.classification==="Pareto optimal"));
     if(r.selection){reasons.set(r.selection.design,r.selection.reason);trial=Number(r.selection.index??NaN)}
-    other=Math.max(0,r.designs.findIndex((d,i)=>i!==selected&&d.classification==="Pareto optimal"));
+    other=r.review?.baseline?r.designs.findIndex(d=>d.design===r.review.baseline):Math.max(0,r.designs.findIndex((d,i)=>i!==selected&&d.classification==="Pareto optimal"));
     filter="All";sort="";mode="pareto";provider="designs";
     [axisX,axisY]=[...new Set(Object.keys(st.goals).concat(directions()))];
     await compare();
@@ -203,7 +206,7 @@ export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,repl
  function pickDesign(i){
     const changed=i!==selected;
     if(changed)trial=null;
-    if(i===other&&i!==selected)other=selected;
+    if(!r.review?.baseline&&i===other&&i!==selected)other=selected;
     selected=i;
     if(changed&&refreshMatrix){
        const matrix=$("tr-matrix"),focus=matrix?.contains(document.activeElement);
@@ -230,9 +233,18 @@ export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,repl
     $("tr-inspect").innerHTML='<h3>'+e(d.design)+'</h3>'+status(d)+(d.dominated_by?'<p>Dominated by '+e(d.dominated_by)+'</p>':'')+
       '<p>'+d.passed+' passed · '+d.failed+' failed · '+d.unknown+' unresolved</p>'+
       '<label>Compare against<select id="tr-other">'+options(r.designs.map(x=>x.design),second.design)+'</select></label>'+
-      table(["Measure","Selected","Compared"],directions().map(k=>[e(heading(k)),fmt(d[k]),fmt(second[k])]))+
+      '<div class="m-row">'+b("tr-pin","Pin baseline")+(r.review?.baseline?'<strong>Pinned · '+e(r.review.baseline)+' · trial '+r.review.trial+'</strong> ' + b("tr-reference","Compare with pin"):"")+'</div>'+
+      table(["Measure","Selected","Compared","Change","Goal"],directions().map(k=>[e(heading(k)),fmt(d[k]),fmt(second[k]),Number.isFinite(d[k])&&Number.isFinite(second[k])?signed(d[k]-second[k]):"—",e(st.goals[k]||"—")]))+
+      '<small>Design values aggregate runs across draws. Trial evidence below is for one draw.</small>'+
       '<div class="m-row">'+b("tr-architecture","Inspect trial inputs")+pick("tr-index","Trial",trials.map(t=>String(t.index)),String(trial))+pick("tr-detail-replay","Replay detail",["full","summary"],st.detail)+b("tr-replay","Replay trial")+'</div><div id="tr-reasons"></div>'+
       '<details><summary>Record engineering selection</summary><p>Record a rationale for this configuration. This does not certify feasibility or change the comparison.</p>'+field("tr-reason","Rationale",reasons.get(d.design)||"","text")+b("tr-select","Save selection")+'</details>';
+    bind("tr-pin",async()=>{
+       const current=r,selectedTrial=trial;
+       const pin=await call("review",{review:{baseline:d.design,trial:selectedTrial}});
+       if(r!==current)return;
+       r.review=pin;other=r.designs.indexOf(d);inspect();
+    });
+    bind("tr-reference",()=>{other=r.designs.findIndex(x=>x.design===r.review.baseline);inspect()});
     $("tr-reason").oninput=ev=>reasons.set(d.design,ev.target.value);
     $("tr-other").onchange=ev=>{other=ev.target.selectedIndex;inspect()};
     const evidence=async()=>{
@@ -245,6 +257,23 @@ export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,repl
         (t.delivered_mb!=null?"<p>Downlinked "+fmt(t.delivered_mb)+" MB</p>":"")+
         (t.minimum_wh!=null?'<p>Min '+fmt(t.minimum_wh)+' Wh · Peak '+fmt(t.peak_mb)+' MB</p>':"")+
         (Object.keys(t.rejections||{}).length?'<details><summary>'+Object.keys(t.rejections).length+' rejections</summary>'+Object.entries(t.rejections).map(([k,v],i)=>e(k+" · "+v)+" "+b("tr-request"+i,"Inspect request inputs")).join("<br>")+'</details>':"");
+       const failures=checks.filter(x=>x.status!=="PASS");
+       if(failures.length||t.error){
+         const tip=Object.keys(t.rejections||{}).length?"Inspect rejected requests, then test the recorded limiting resource.":(t.error?"Resolve the trial error before comparing.":"Inspect the resolved configuration. Change one setting and compare against this trial.");
+         host.insertAdjacentHTML("beforeend",'<details><summary>Why? · '+failures.length+' unresolved or failed checks</summary><div class="finding">'+failures.map(x=>'<p>'+e(x.name)+' · '+e(x.op)+' '+fmt(x.limit)+' '+e(x.unit)+' · '+e(x.reason||"Inspect the signed margin above.")+'</p>').join("")+'<p>'+tip+'</p>'+b("tr-experiment","Try a change")+'</div></details>');
+         bind("tr-experiment",()=>inspectTrial(null,true));
+       }
+       if(r.review?.baseline){
+         const pin=r.trials[r.review.trial];
+         const same=pin.draw===t.draw;
+         const matched=(await data("requirements")).filter(x=>x.index===pin.index);
+         if(!host.isConnected||+$("tr-index").value!==id)return;
+         host.insertAdjacentHTML("beforeend",'<details><summary>Compare impact · trial '+id+' against '+pin.index+'</summary>'+(same?
+           table(["Requirement","Pinned","Selected","Change"],checks.map(x=>{
+             const ref=matched.find(m=>m.name===x.name&&m.field===x.field&&m.provider===x.provider&&m.unit===x.unit);
+             return [e(x.name+" ("+x.unit+")"),fmt(ref?.actual),fmt(x.actual),Number.isFinite(x.actual)&&Number.isFinite(ref?.actual)?signed(x.actual-ref.actual):"—"];
+           })):'<p>Different draws. Choose the same draw to isolate the design effect.</p>')+'</details>');
+       }
        Object.keys(t.rejections||{}).forEach((key,i)=>bind("tr-request"+i,()=>inspectTrial(key)));
     };
     $("tr-index").onchange=()=>evidence().catch(err=>message(err.message));
@@ -258,7 +287,7 @@ export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,repl
     }));
     bind("tr-select",()=>job("compare",{selection:{design:d.design,index:String(trial),reason:$("tr-reason").value}},accept));
  }
- async function inspectTrial(request){
+ async function inspectTrial(request,experiment=false){
     const source=r, index=trial, button=$("tr-architecture");
     if(!button||index===null)throw Error("Choose a visible trial first.");
     const resolved=await call("architecture",{index});
@@ -269,6 +298,7 @@ export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,repl
     const back=async()=>{r=source;st=structuredClone(source.study);trial=index;
       selected=source.designs.findIndex(d=>d.design===source.trials[index].design);
       await compare()};
+    if(experiment)return fork(resolved.study,back,true);
     bind("tr-back",back);
     const panel=architecture($("trial-architecture"),{api,study:resolved.study,trial:resolved,trade:source.study,detail:source.study.detail,
       copy:()=>fork(resolved.study,back)});
@@ -380,6 +410,8 @@ export function tradeWorkspace({api,fullEditor,fork,show,bind,body,download,repl
      '<div class="tr-layout"><section class="m-main"><div class="m-row">'+pick("tr-filter","Show",["All",...Object.keys(colors)],filter)+b("tr-pareto","Pareto")+b("tr-surface","Heatmap")+b("tr-sensitivity","Sensitivity")+b("tr-uncertainty","Uncertainty")+'</div><div id="tr-chart"></div><div id="tr-grid"></div></section><aside class="m-main" id="tr-inspect"></aside></div>'+
      '<section class="m-main"><h3>What changes the feasible set?</h3><p>Reassess stored measurements without rerunning physics. Changed limits or objectives create a new provisional comparison.</p>'+rules("tr-change-")+b("tr-apply","Reassess limits",true)+'</section>';
     if(r.warnings?.length)body.insertAdjacentHTML("afterbegin",'<p class="m-alert">'+e(r.warnings.join(" "))+'</p>');
+    const front=r.designs.filter(d=>d.classification==="Pareto optimal");
+    $("tr-counts").insertAdjacentHTML("afterend",'<details><summary>Decision summary · '+front.length+' nominal Pareto alternatives</summary><p>'+e(front.map(d=>d.design).join(" · ")||"No feasible alternative confirmed")+'</p><p>'+e(r.verification.status==="verified"&&!r.warnings?.length?"Stable on tested grids. Check the stated assumptions.":"Recommendation withheld pending numerical review.")+'</p><p>Numerical refinement does not establish independent validation.</p></details>');
     if(!r.designs.some(d=>d.classification==="Pareto optimal"))$("tr-counts").insertAdjacentHTML("afterend",'<p>No feasible front. Inspect failed margins and rejected requests before changing limits or expanding the grid.</p>');
     $("tr-filter").onchange=ev=>{filter=ev.target.value;chart()};
     for(const id of ["pareto","surface","sensitivity","uncertainty"])bind("tr-"+id,()=>{mode=id;return chart()});

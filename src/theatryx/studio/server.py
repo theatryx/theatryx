@@ -49,7 +49,10 @@ class Workspace(BaseModel):
 
 
 class Library:
-    def __init__(self, root: Path, models: ModelRegistry | None = None):
+    def __init__(
+        self, root: Path, models: ModelRegistry | None = None, *, team_library: Path | None = None
+    ):
+        self.team_library = team_library.absolute() if team_library is not None else None
         self.models = models or ModelRegistry()
         root.mkdir(parents=True, exist_ok=True)
         self.db = root / "scenarios.sqlite3"
@@ -324,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
                 "mission.js",
                 "journey.js",
                 "architecture.js",
+                "findings.js",
+                "equipment.js",
                 "trades.js",
                 "extensions.js",
                 "mission.css",
@@ -640,18 +645,32 @@ class StudioServer(ThreadingHTTPServer):
 
 
 def create_server(
-    root: Path, port: int = 0, *, models: ModelRegistry | None = None
+    root: Path,
+    port: int = 0,
+    *,
+    models: ModelRegistry | None = None,
+    team_library: Path | None = None,
 ) -> ThreadingHTTPServer:
     studio_registry()
     if not 0 <= port <= 65535:
         raise MissionError("invalid_port", "Port must be between 0 and 65535")
-    return StudioServer(("127.0.0.1", port), partial(Handler, library=Library(root, models)))
+    return StudioServer(
+        ("127.0.0.1", port),
+        partial(Handler, library=Library(root, models, team_library=team_library)),
+    )
 
 
 def serve(
-    root: Path | None, port: int, *, open_browser: bool, models: ModelRegistry | None = None
+    root: Path | None,
+    port: int,
+    *,
+    open_browser: bool,
+    models: ModelRegistry | None = None,
+    team_library: Path | None = None,
 ) -> None:
-    with create_server(root or Path.home() / ".theatryx" / "studio", port, models=models) as server:
+    with create_server(
+        root or Path.home() / ".theatryx" / "studio", port, models=models, team_library=team_library
+    ) as server:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
         print(f"Theatryx Studio  {url}\nPress Ctrl+C to stop.", flush=True)
         if open_browser:

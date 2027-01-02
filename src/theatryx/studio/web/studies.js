@@ -1,5 +1,7 @@
 import { $, esc, modal, menu } from "./forms.js";
 
+import {inventory as systemOverview} from "./architecture.js";
+
 export async function browse(api, open, mission) {
   const list = await api("examples");
   const filter = key => '<label class="field">'+(key==="kind"?"Study type":"Platform")+
@@ -23,11 +25,7 @@ export async function browse(api, open, mission) {
           const x=rows[i], study=await api("examples",{id:x.id});
           if (!b.isConnected || !$("dialog").open) return;
           const p=study.plan, d=study.base;
-          const fleet=Object.values({...d.facilities,...d.satellites});
-          const sensors=Object.values(d.sensors);
-          const inventory='<p><b>Starting scenario</b> · '+fleet.length+' platforms · '+sensors.length+' sensors</p>'+
-            '<p>'+fleet.slice(0,5).map(o=>esc(o.name)).join(", ")+(fleet.length>5?" …":"")+'</p>'+
-            '<p>'+sensors.slice(0,5).map(o=>esc(o.name)).join(", ")+(sensors.length>5?" …":"")+'</p>';
+          const inventory=systemOverview(d,Object.keys(d.analyses)[0]);
           modal(x.title,'<p>'+esc(x.question)+'</p><p>'+esc(x.change)+'</p>'+inventory+'<p class="info">Revision '+esc(x.revision)+
             ' · '+p.duration_s/60+' min · '+p.pairs.length+' pairs · ~'+p.estimated.toLocaleString()+
             ' evaluations · '+esc(p.detail)+' detail</p><p>UTC · WGS 84 · Synthetic design inputs. Inspect the properties before running.</p>',

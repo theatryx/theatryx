@@ -195,6 +195,8 @@ def architecture_rows(study: Study) -> list[list[Any]]:
         )
         rows.append([name, "Selected sensors", "", ", ".join(active.sensors)])
         rows.append([name, "Targets", "", ", ".join(active.targets)])
+        for key, source in scenario.sources.items():
+            rows.append([name, key, source.kind, source.name, source.file, source.sha256])
         for site, facility in scenario.facilities.items():
             rows.append([name, site, "Minimum elevation (deg)", facility.minimum_elevation_deg])
         for sensor_id, sensor in scenario.sensors.items():
@@ -227,6 +229,7 @@ def export_study(
     y: str = "",
     *,
     verification: VerificationReport | None = None,
+    review: Row | None = None,
 ) -> bytes:
     if fmt not in FORMATS:
         raise ValueError("Unknown format")
@@ -257,10 +260,13 @@ def export_study(
         "input_sha256": c.report["result"]["input_sha256"],
         "version": result.study.version,
     }
+    from .insights import decision, decision_rows
+
     if fmt == "zip":
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("study.json", result.model_dump_json())
+            archive.writestr("decision.json", json.dumps(decision(result, review, report)))
             if report:
                 archive.writestr("verification.json", json.dumps(report))
             archive.writestr(
@@ -272,7 +278,9 @@ def export_study(
             for suffix in ("csv", "json", "html"):
                 archive.writestr(
                     "selection." + suffix,
-                    export_study(result, suffix, q, case, y, verification=verification),
+                    export_study(
+                        result, suffix, q, case, y, verification=verification, review=review
+                    ),
                 )
             for i, _ in enumerate(result.cases):
                 archive.writestr(
@@ -342,6 +350,7 @@ def export_study(
                 ]
             )
     if fmt in {"html", "pdf", "xlsx"}:
+        summary.extend(decision_rows(decision(result, review, report)))
         summary.extend(architecture_rows(result.study))
     return render_table(data, fmt, q, y, summary, notes)
 

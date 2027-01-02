@@ -5,6 +5,8 @@
 - Reject shared names with conflicting measurements. Check selected objects across all decision statistics. Resolve numeric inputs through the enabled model contract.
 - Record event timescales and probe coverage. Withhold unresolved zero-contact and under-resolved decisions. The SDK, CLI and Studio support a minimum event duration.
 - Start with a question or the direct editor. Recover study and trade drafts, sort designs, retain trial-specific context, inspect signed margins and return from a replay.
+- Trace a missed requirement to recorded evidence. Pin a study or trial, test changes in a copy and carry the decision in reports and the evidence ZIP.
+- Reuse equipment with source information, explicit revision updates and an optional shared folder. Keep studies and their resolved inputs local.
 - Inspect platforms, sensors, engineering settings and active analysis selections in a study. Compare designs, edit a copy and trace a trade trial to its recorded inputs. Standalone decision reports include configuration summaries.
 - [Migrate standalone evidence to layout 2](docs/ENGINEERING.md#reading-and-migrating-exports). Restore validated study and trade snapshots or evidence ZIPs in Studio. Existing study and trade schema versions remain readable.
 

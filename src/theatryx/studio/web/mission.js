@@ -1,4 +1,5 @@
-import {architecture, scopeSummary} from "./architecture.js";
+import {reference,impactView,loadImpact,overview,investigations,changedInputs} from "./findings.js";
+import {architecture, scopeSummary,inventory} from "./architecture.js";
 import {journey,drafts,eventInput,eventSettings,signed} from "./journey.js";
 import {$,esc as e} from "./forms.js";
 import {explore,button as b,options,table,fmt,sendFile,formats} from "./explore.js";
@@ -27,7 +28,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    if(!$(id))return;
    $(id).onclick=async()=>{message("");try{await fn()}catch(err){message(err.message)}};
  }
- const work=drafts(request),returns=new WeakMap();
+ const work=drafts(request),returns=new WeakMap(),experiments=new WeakMap();
  let inTrade=false,parent=null,restoreDraft=null;
  const flow=journey(request,navigate,resume);
  function fullEditor(base){
@@ -57,6 +58,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    if(kind==="trade")return draft?trades.edit(data.data.definition,data):trades.accept(data);
    if(!draft)return load(data);
    study=data.data.definition;detail=data.data.fields["m-detail"]||"full";
+   if(data.data.view?.reference)experiments.set(study,data.data.view.reference);
    restoreDraft=data;result=null;await configure();
  }
  async function navigate(name,key){
@@ -132,10 +134,13 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    bind("m-history",history);bind("m-close",close);
  }
  const trades=tradeWorkspace({api,fullEditor,
-   fork:async(data,back)=>{
+   fork:async(data,back,experiment=false)=>{
      parent=null;result=null;study=structuredClone(data);detail="full";
+     const original=Object.keys(study.designs)[0],label=original.slice(0,125)+" experiment";
+     if(experiment){study.designs[label]=structuredClone(study.designs[original]);experiments.set(study,original)}
      returns.set(study,back);
      await configure();
+     if(experiment)$("study-architecture").revealInput(label,study.analysis);
      work.save();
    },show,bind,body,download,load,message,work,opening:flow.opening,
    stage:(name,text)=>{inTrade=true;flow.stage(name,text)},
@@ -155,18 +160,25 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
     detail=data.cases[0].detail||"full";
     result=data;study=structuredClone(data.study);panels=[...study.dashboard.panels];wide=[];overlay=true;
     index=study.example_id==="image"&&result.cases.length>1?1:study.models?.length?0:Math.min(1,result.cases.length-1);query={provider:"coverage"};
+    if(data.review?.candidate)index=data.cases.findIndex(c=>c.name===data.review.candidate);
     library=(await request("templates")).items;
     await render(0);
  }
  async function run(){
    if(job)throw Error("A study is already running.");
    job=true;
+   const activeDesign=$("study-architecture")?.architectureView?.().name;
    show("Running study");
    body.innerHTML='<h2>'+e(study.name)+'</h2><p>'+e(detail)+' · Evaluating '+Object.keys(study.designs).length+' design(s)</p>';
    const host=document.createElement("div");body.append(host);
    try{
-     const data=await tracked(api,"mission/run",{study,detail},host);
-     if(modal.open&&host.isConnected)await load(data,result);
+     const baseline=experiments.get(study);
+     const data=await tracked(api,"mission/run",{study,detail,baseline},host);
+     if(modal.open&&host.isConnected){
+       await load(data,result);
+       const i=data.cases.findIndex(c=>c.name===activeDesign);
+       if(baseline&&i>=0&&index!==i){index=i;await render(4)}
+     }
    }catch(err){if(modal.open){await configure();message(err.message)}}
    finally{job=null}
  }
@@ -279,7 +291,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    readModels=setupModels(study,catalog,bind,sync,configure);
    const base=study;
    const panel=architecture($("study-architecture"),{
-     study,api,detail,sync,full:fullEditor(base),view:restoreDraft?.data.view,
+     study,api,detail,sync,reference:experiments.get(base),full:fullEditor(base),view:restoreDraft?.data.view,
      save:async()=>{
        study=base;
        await configure();
@@ -290,6 +302,11 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
        return saved;
      }
    });
+   const referenceName=experiments.get(study);
+   if(referenceName){
+     $("design-set").insertAdjacentHTML("afterend",'<section class="decision"><div class="m-row"><b>Baseline protected · '+e(referenceName)+'</b>'+b("m-unpin","Release pin")+'</div>Rerun required. Original evidence stays available.'+Object.entries(study.designs).filter(([n])=>n!==referenceName).map(([n,d])=>'<div><b>'+e(n)+'</b>'+changedInputs(study.designs[referenceName],d)+'</div>').join("")+'</section>');
+     bind("m-unpin",async()=>{sync();experiments.delete(study);await configure();work.save()});
+   }
    work.track("study",study,restoreDraft);restoreDraft=null;
    let revision=0;
    const estimate=async()=>{
@@ -341,7 +358,8 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    ]))+(c.checks.length?"":"<p>No requirements declared. Use Data Explorer to add a measure.</p>");
  }
  function compare(){
-    const base=result.cases[0],c=result.cases[index];
+    const base=reference(result),c=result.cases[index];
+    if(result.id)return impactView(result,c);
     const rows=c.checks.map((m,i)=>[e(m.name)+" "+e(m.unit),fmt(base.checks[i].actual),fmt(m.actual),delta(m.actual,base.checks[i].actual),limit(m),badge(m.status),signed(m.margin)]);
     for(const v of c.coverage){
        const a=base.coverage.find(r=>r.target===v.target);
@@ -373,13 +391,13 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
     return c.status==="UNASSESSED"?"Run complete. No requirements were configured.":result.conclusion;
  }
  function summary(c){
-    const base=result.cases[0],a=base.coverage[0],z=c.coverage.find(v=>v.target===a?.target);
-    const difference=c.changes?.find(r=>r.target===z?.target);
-    const change=index&&z?'<p><b>'+e(z.target)+'</b> · '+delta(z.passes,a.passes)+' combined passes · '+delta(z.covered_seconds/60,a.covered_seconds/60)+' min access · '+delta(z.longest_gap_seconds/60,a.longest_gap_seconds/60)+' min longest blackout</p>':"";
+    const base=reference(result),a=base.coverage[0],z=c.coverage.find(v=>v.target===a?.target);
+    const difference=base===result.cases[0]&&c.changes?.find(r=>r.target===z?.target);
+    const change=!result.id&&index&&z?'<p><b>'+e(z.target)+'</b> · '+delta(z.passes,a.passes)+' combined passes · '+delta(z.covered_seconds/60,a.covered_seconds/60)+' min access · '+delta(z.longest_gap_seconds/60,a.longest_gap_seconds/60)+' min longest blackout</p>':"";
     const blockers=c.checks.filter(m=>m.mandatory&&m.status!=="PASS");
-    return '<div class="m-verdict">'+e(c.name)+' '+badge(c.status)+' · <strong>'+e(conclusion(c))+'</strong>'+change+(blockers.length?'<p>Blocking limits · '+blockers.map(m=>e(m.name)).join(", ")+'</p>':"")+'</div><h2>'+e(study.objective||study.name)+'</h2><p>'+e(study.change)+'</p>'+(index?compare():checks(c))+modelEvidence(c)+modelComparison(c,previous?.cases.find(x=>x.name===c.name))+
+    return '<div class="m-verdict">'+e(c.name)+' '+badge(c.status)+' · <strong>'+e(conclusion(c))+'</strong>'+change+(blockers.length?'<p>Blocking limits · '+blockers.map(m=>e(m.name)).join(", ")+'</p>':"")+'</div><h2>'+e(study.objective||study.name)+'</h2><p>'+e(study.change)+'</p>'+(base!==c?compare():checks(c))+modelEvidence(c)+modelComparison(c,previous?.cases.find(x=>x.name===c.name))+
       (difference?'<p>'+e(difference.target)+' · '+fmt(difference.gained_seconds/60)+' min gained · '+fmt(difference.lost_seconds/60)+' min lost relative to '+e(base.name)+'</p>':"")+
-      (c.modified?.length?'<details><summary>What changed ('+c.modified.length+')</summary><pre>'+e(c.modified.join("\n"))+'</pre></details>':"")+
+      (base===result.cases[0]&&c.modified?.length?'<details><summary>What changed ('+c.modified.length+')</summary><pre>'+e(c.modified.join("\n"))+'</pre></details>':"")+
       '<div class="m-row">'+b("m-performance","See performance")+(study.sweep?b("m-trades","Inspect trials"):result.cases.length>1?b("m-trades","Compare designs"):"")+(result.id?b("m-data","Explore data"):"")+'</div>'+
       (study.sweep?'<p>Seed '+e(study.sweep.seed)+' · '+e(study.sweep.count)+' trials · '+e(c.failures)+' calculation failures</p><details><summary>Varied inputs</summary><ul>'+study.sweep.variables.map(v=>'<li><code>'+e(v.path)+'</code> · '+e(v.choices?.join(", ")??(v.low+" to "+v.high))+'</li>').join("")+'</ul></details>':"")+
       '<details><summary>Inputs and assumptions</summary><p>Access means the union of usable observation windows per target, including boundary gaps. It does not imply acquisition or delivery. Sampled events may miss short passes. Example thresholds are illustrative.</p><pre>'+e(JSON.stringify({inputs:c.inputs,model:study.designs[c.name].model_version,analysis:study.designs[c.name].analyses[study.analysis]},null,2))+'</pre></details>';
@@ -442,13 +460,14 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    paint();
  }
  async function dashboard(c,resources,ticket){
+   const pinned=result.cases.indexOf(reference(result));
    const names=resources?["planning","tasks","resources:battery_wh","resources:storage_mb","resources:load_w","resources:generation_w","rejections","delivery"]:panels;
    const available=c.providers.flatMap(p=>p.id.startsWith("model.")||["samples","state","relative","resources","campaign"].includes(p.id)?Object.keys(p.types).filter(k=>p.types[k]==="number").map(k=>p.id+":"+k):[p.id]);
    const templates=library.filter(x=>x.dashboard);
    body.innerHTML=(!resources&&result.id?'<div class="m-row">'+list("m-new-panel",available)+b("m-plus","Add plot")+b("m-reset","Reset")+field("m-template","Template name",study.name)+b("m-save-template","Save dashboard")+(templates.length?list("m-template-list",templates.map(x=>x.name))+b("m-load","Load"):"")+'</div>':"")+
-    (index?'<label class="m-inline"><input type="checkbox" id="m-overlay" '+(overlay?'checked':'')+'> Overlay baseline</label>':"")+
+    (index!==pinned?'<label class="m-inline"><input type="checkbox" id="m-overlay" '+(overlay?'checked':'')+'> Overlay baseline</label>':"")+
     '<div class="m-grid" id="m-panels">Loading evidence…</div>';
-   if(index)$("m-overlay").onchange=()=>{overlay=!overlay;render().catch(err=>message(err.message))};
+   if(index!==pinned)$("m-overlay").onchange=()=>{overlay=!overlay;render().catch(err=>message(err.message))};
    bind("m-plus",()=>{if(panels.length>=32)throw Error("Limit of 32 panels");panels.push($("m-new-panel").value);return render()});
    bind("m-reset",()=>{panels=[...study.dashboard.panels];wide=[];return render()});
    bind("m-save-template",async()=>{await save({name:$("m-template").value,dashboard:{version:"1",panels},wide});await render();message("Dashboard saved.")});
@@ -460,7 +479,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    names.forEach((name,j)=>{
       const [id,field]=name.split(":"),p=c.providers.find(x=>x.id===id),panel=document.createElement("section");
       if(!p)return;
-      const selection=overlay&&index?[0,index]:[index];
+      const selection=overlay&&index!==pinned?[pinned,index]:[index];
       const sets=selection.map(i=>({i,name:result.cases[i].name,...(plots[i][name]||{rows:[],total:0})}));
       if(resources&&!sets.some(s=>s.total))return;
       panel.className=wide.includes(j)?"m-wide":"";
@@ -592,21 +611,59 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
    }
    if(result.warnings?.length)body.insertAdjacentHTML("afterbegin",'<p class="m-alert">'+e(result.warnings.join(" "))+'</p>');
    body.insertAdjacentHTML("afterbegin",'<div class="m-caption">'+e(study.name)+' · '+(c.detail==="summary"?"Summary · Rerun in Full for sample and state tables · ":"")+(study.example_id?"Illustrative thresholds · ":"")+(result.id?"Snapshot":"Bundled preview · Run study to save and explore results")+' · '+e(result.created)+'</div>'+c.warnings.map(w=>'<p class="m-alert">'+e(w)+'</p>').join(""));
+   const capturedResult=result;
+   async function tryChange(id){
+     const next=structuredClone(capturedResult.study),name=c.name;
+     if(Object.keys(next.designs).length>=10)throw Error("Edit a copy and remove a design before adding another. Ten designs are supported.");
+     let label=name.slice(0,125)+" experiment",i=2;
+     while(Object.hasOwn(next.designs,label))label=name.slice(0,125)+" experiment "+i++;
+     next.designs[label]=structuredClone(next.designs[name]);
+     experiments.set(next,reference(capturedResult).name);
+     study=next;
+     await configure();
+     $("study-architecture").revealInput(label,id||study.analysis);
+     flow.stage("Design",label);
+     work.save();
+   }
+   if(result.id&&[0,4,5].includes(tab)){
+     body.insertAdjacentHTML("afterbegin",overview(result,c));
+     bind("m-why",async()=>{await render(1);const f=body.querySelector(".diagnostic");if(f){f.open=true;f.scrollIntoView({block:"center"})}});
+     const annotate=async review=>{
+       const saved=await call("review",{review});
+       if(result!==capturedResult||ticket!==generation)return;
+       result.review=saved;await render();
+     };
+     bind("m-pin",()=>annotate({...result.review,baseline:c.name}));
+     bind("m-try",()=>tryChange());
+     bind("m-record",()=>annotate({baseline:reference(result).name,candidate:c.name,reason:$("m-rationale").value.trim()}));
+     loadImpact(result,c,call).catch(err=>{if(ticket===generation)message(err.message)});
+   }
    if(tab===0||tab===1||tab===4){
      const entry=document.createElement("details");
      entry.className="arch-inspect";
-     entry.innerHTML='<summary>Inspect architecture · '+e(c.name)+' · '+Object.keys(study.designs[c.name].sensors).length+' sensors</summary><div></div>';
+     entry.innerHTML='<summary>Inspect architecture · Platforms and sensors · '+e(c.name)+' · '+Object.keys(study.designs[c.name].sensors).length+' sensors</summary><div></div>';
      body.prepend(entry);
+     entry.insertAdjacentHTML("afterend",inventory(study.designs[c.name],study.analysis));
      const captured=result;
      entry.ontoggle=()=>{
        if(entry.open&&entry.isConnected&&!entry.lastChild.children.length)
-         architecture(entry.lastChild,{api,study:captured.study,design:c.name,detail:c.detail,
+         architecture(entry.lastChild,{api,study:captured.study,evaluated:captured.cases,design:c.name,detail:c.detail,
            copy:async name=>{study=structuredClone(captured.study);await configure();$("study-architecture").querySelectorAll("[data-design]")[Object.keys(study.designs).indexOf(name)].click();$("design-set").scrollIntoView()}});
      };
    }
    if(tab===1){
      const entry=body.querySelector(".arch-inspect");
+     const info=investigations(result,c);
+     if(info)body.insertAdjacentHTML("beforeend",'<h3>Investigate requirements</h3>'+info);
      c.checks.forEach((check,i)=>{
+       const focus=c.diagnostics?.[i]?.focus||study.analysis;
+       bind("m-change"+i,()=>tryChange(focus));
+       bind("m-focus"+i,()=>{
+         entry.open=true;
+         architecture(entry.lastChild,{api,study:result.study,detail:c.detail,design:c.name,evaluated:result.cases,
+           copy:()=>tryChange(focus)}).reveal(focus);
+         entry.scrollIntoView({block:"start"});
+       });
        if(check.status==="PASS")return;
        const target=$("m-evidence"+i);
        if(!target)return;
@@ -616,7 +673,7 @@ export function workspace(api,download,open,inspect,editor,scenarioView){
          entry.scrollIntoView({block:"start"});
          const doc=result.study.designs[c.name],where=study.requirements[i].query.where||{};
          const id=[...where.sensor||[],...where.platform||[],...where.target||[]].find(key=>Object.hasOwn(doc.sensors,key)||Object.hasOwn(doc.satellites,key)||Object.hasOwn(doc.facilities,key));
-         architecture(entry.lastChild,{api,study:result.study,detail:c.detail,design:c.name,
+         architecture(entry.lastChild,{api,study:result.study,detail:c.detail,design:c.name,evaluated:result.cases,
            copy:()=>{study=structuredClone(result.study);return configure()}}).reveal(id||study.analysis);
        });
      });

@@ -330,3 +330,28 @@ export function scenarioTree({ choose, actions, rename, inventory, include, canN
     lastSelected=selected;
   }};
 }
+
+export const value = v => v===undefined?"Absent":v===null?"Not set":Array.isArray(v)?(v.length?v.map(x=>typeof x==="object"?JSON.stringify(x):x).join(", "):"None"):typeof v==="object"?JSON.stringify(v):String(v);
+const units = {deg:"°",deg_s:"°/s",deg_s2:"°/s²",ms:"ms",km:"km",s:"s",m:"m",mps:"m/s",w:"W",wh:"Wh",mb:"MB",mbps:"Mbit/s",dbm:"dBm",mhz:"MHz",dbi:"dBi",db:"dB",mm:"mm",um:"µm",px:"px",percent:"%"};
+export function title(key) {
+  const ending=Object.keys(units).find(k=>key.endsWith("_"+k));
+  const name=(ending?key.slice(0,-ending.length-1):key).replaceAll("_"," ");
+  return name.charAt(0).toUpperCase()+name.slice(1)+(ending?" ("+units[ending]+")":"");
+}
+export function fields(data) {
+  return Object.entries(data).map(([k,v])=>{
+    if(v && typeof v==="object" && !Array.isArray(v))
+      return '<details open><summary>'+esc(title(k))+'</summary>'+fields(v)+'</details>';
+    if(Array.isArray(v)&&v.length && (v.length>8||typeof v[0]==="object"))
+      return '<details><summary>'+esc(title(k))+' · '+v.length+'</summary><pre>'+esc(JSON.stringify(v,null,2))+'</pre></details>';
+    return '<div class="arch-field" data-field="'+esc(k)+'"><span>'+esc(title(k))+'</span><strong>'+esc(value(v))+'</strong></div>';
+  }).join("");
+}
+export function differences(before,after,path=[],rows=[]) {
+  if(before===after)return rows;
+  if(before && after && typeof before==="object" && typeof after==="object" && !Array.isArray(before) && !Array.isArray(after)){
+    for(const key of new Set([...Object.keys(before),...Object.keys(after)]))
+      differences(before[key],after[key],[...path,key],rows);
+  } else if(JSON.stringify(before)!==JSON.stringify(after)) rows.push({path,before,after});
+  return rows;
+}

@@ -1,3 +1,4 @@
+import {equipment} from "./equipment.js";
 import {
   $,
   esc,
@@ -503,7 +504,7 @@ function remove(id) {
       }
       for (const k of gone) delete d.sensors[k];
       for (const k of gone)
-        if (d.sources?.[k]?.file.startsWith("https://ceos-capabilities.org/"))
+        if (d.sources?.[k]?.kind==="Equipment" || d.sources?.[k]?.file.startsWith("https://ceos-capabilities.org/"))
           delete d.sources[k];
       for (const [, a] of affected) {
         a.sensors = a.sensors.filter((k) => !gone.has(k));
@@ -1057,8 +1058,17 @@ $("brand").onclick = (e) => {
 };
 $("scenario-edit").onclick = () =>
   scenarioForm(doc, (v) => apply({ ...(Number(v.model_version)>=3?upgrade(doc):doc), ...v,...(v.model_version==="4"?{scenario_version:"4"}:{}) }, selected), false);
+$("equipment-open").onclick=safe(()=>equipment(api));
 $("add-platform").onclick = () =>
   menu("Add platform", [
+    ["Equipment library", "Review equipment and add it to this scenario.", safe(()=>{
+      const before=doc;
+      return equipment(api,{doc,id:selected,analysis:active,apply:(d,id)=>{
+        if(doc!==before||pending)throw Error("Scenario changed. Reopen the library.");
+        return apply(d,id);
+      }});
+    })],
+    ...(doc.sensors[selected]||doc.satellites[selected]||doc.facilities[selected]?[["Save to library", "Save the selected object for reuse.",safe(()=>equipment(api,{doc,id:selected,publish:true}))]]:[]),
     ...["aircraft","vessel","vehicle"].map((kind,i)=>[["Aircraft","Maritime vessel","Ground vehicle"][i],"Edit UTC waypoints or generate a route.",()=>routeEditor(doc,newId("mobile"),api,apply,placeFacility,kind)]),
     ["Platform presets","Start with a synthetic spacecraft, station or point target.",safe(async()=>presets(await api("example"),doc,apply))],
     [

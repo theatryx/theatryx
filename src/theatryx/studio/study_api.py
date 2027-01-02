@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from .decisions import Study, StudyResult, estimate_study, example_study, replay_variant, run_study
 from .exports import FORMATS, export_study
+from .insights import diagnostics, impact, review_for
 from .providers import DataQuery, Row, datasets, describe, query_data
 
 if TYPE_CHECKING:
@@ -59,6 +60,14 @@ def summary(result: StudyResult, key: str) -> Row:
                         }
                     }
                     if c.model_results
+                    else {}
+                ),
+                **(
+                    dict(
+                        diagnostics=diagnostics(result, c, ds),
+                        evaluated=list(c.report["pairs"].values()),
+                    )
+                    if key
                     else {}
                 ),
                 checks=c.checks,
@@ -154,6 +163,10 @@ def active_job(data: Row) -> Iterator[Job]:
 
 def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
     key = data.get("id", "")
+    if op.startswith("equipment/"):
+        from .equipment import handle_equipment
+
+        return handle_equipment(lib, op.removeprefix("equipment/"), data)
     if op.startswith("draft/"):
         with closing(sqlite3.connect(lib.db)) as db, db:
             db.row_factory = sqlite3.Row
@@ -286,16 +299,30 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                 task.progress(dict(phase="Saving", completed=0, total=1))
                 key = uuid.uuid4().hex
                 response = summary(result, key)
+                if data.get("baseline"):
+                    from .insights import validate_review
+
+                    response["review"] = validate_review(result, {"baseline": data["baseline"]})
                 raw = zlib.compress(result.model_dump_json().encode())
                 task.check()
                 db.execute(
                     "INSERT INTO studies VALUES (?,?,?,?)", (key, study.name, result.created, raw)
                 )
+                if response.get("review"):
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS design_reviews(id TEXT PRIMARY KEY, data TEXT)"
+                    )
+                    db.execute(
+                        "INSERT INTO design_reviews VALUES (?,?)",
+                        (key, json.dumps(response["review"])),
+                    )
                 return response
         row = db.execute("SELECT data FROM studies WHERE id=?", (key,)).fetchone()
         if row is None:
             raise ValueError("Unknown study snapshot")
     result = StudyResult.model_validate_json(zlib.decompress(row[0]))
+    if op == "review":
+        return review_for(lib.db, key, result, data["review"])
     if op == "snapshot":
         return "application/json", result.model_dump_json().encode()
     from .verification import VerificationReport, verify_study
@@ -359,8 +386,13 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
                 if r["quantity"].startswith(c.name + " / ")
                 for t, value in r["residuals"]
             ]
+    review = review_for(lib.db, key, result)
+    if op == "impact":
+        by_name = {c.name: c for c in result.cases}
+        return {"rows": impact(result, by_name[data["baseline"]], by_name[data["candidate"]])}
     if op in ("open", "verify", "attach"):
         response = summary(result, key)
+        response["review"] = review
         if verified:
             response.update(verification=verified.model_dump(), origin=entry[1])
             if verified.status != "verified":
@@ -391,5 +423,5 @@ def handle(lib: Library, op: str, data: Row) -> Row | tuple[str, bytes]:
         return output
     if op == "export":
         fmt = data["format"]
-        return FORMATS[fmt], export_study(result, fmt, q, index, data.get("y", ""))
+        return FORMATS[fmt], export_study(result, fmt, q, index, data.get("y", ""), review=review)
     raise ValueError("Unknown study operation")

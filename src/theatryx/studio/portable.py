@@ -80,6 +80,18 @@ def _unpack(raw: bytes) -> tuple[bytes, bytes | None, dict[str, Any] | None]:
                     raise ValueError("Invalid evidence manifest or changed file.")
                 metadata = record
             report = z.read("verification.json") if "verification.json" in files else None
+            if "decision.json" in files:
+                if not metadata:
+                    raise ValueError("Decision evidence needs a manifest.")
+                record = json.loads(z.read("decision.json"))
+                if (
+                    not isinstance(record, dict)
+                    or record.get("version") != "1"
+                    or record.get("fingerprint") != metadata["fingerprint"]
+                    or not isinstance(record.get("review"), dict)
+                ):
+                    raise ValueError("Invalid decision evidence.")
+                metadata["review"] = record["review"]
             return z.read(names.pop()), report, metadata
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
         raise ValueError("Unreadable evidence ZIP.") from exc
@@ -92,6 +104,9 @@ def restore(lib: Library, raw: bytes) -> dict[str, Any]:
 
     data, report, metadata = _unpack(raw)
     expected = metadata["fingerprint"] if metadata else None
+    from .insights import review_for, validate_review
+
+    note = metadata.get("review") if metadata else None
     obj = json.loads(data)
     if not isinstance(obj, dict):
         raise ValueError("Choose a study or trade snapshot.")
@@ -103,8 +118,12 @@ def restore(lib: Library, raw: bytes) -> dict[str, Any]:
             raise ValueError("Verification status mismatch.")
         if report and json.loads(report) != trade.verification:
             raise ValueError("Verification does not match this trade.")
+        if note:
+            validate_review(trade, note)
         response = handle_trade(lib, "import", {"snapshot": data})
         assert isinstance(response, dict)
+        if note:
+            response["review"] = review_for(lib.db, response["id"], trade, note)
         return dict(response, kind="trade")
     study = StudyResult.model_validate_json(data)
     if expected and expected != fingerprint(study):
@@ -116,6 +135,8 @@ def restore(lib: Library, raw: bytes) -> dict[str, Any]:
         raise ValueError("Verification status mismatch.")
     if checked and not checked.applies_to(study):
         raise ValueError("Verification belongs to a different study.")
+    if note:
+        validate_review(study, note)
     key = uuid.uuid4().hex
     summary(study, key)
     with closing(sqlite3.connect(lib.db)) as db, db:
@@ -134,6 +155,8 @@ def restore(lib: Library, raw: bytes) -> dict[str, Any]:
                 "INSERT INTO engineering_checks VALUES(?,?,?)",
                 (key, zlib.compress(report), "imported"),
             )
+    if note:
+        review_for(lib.db, key, study, note)
     opened = handle(lib, "open", {"id": key})
     assert isinstance(opened, dict)
     return dict(opened, kind="study")

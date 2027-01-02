@@ -69,6 +69,7 @@ def architecture(page, capture):
     expect(page.locator("#stage-design")).to_have_attribute("aria-current", "step")
     page.click("#stage-home")
     page.click("#ask-network")
+    page.wait_for_selector("#arch-tree", state="attached")
     page.click("#stage-design")
     page.wait_for_selector("#arch-tree")
     page.fill("#arch-query", "no such input")
@@ -147,6 +148,8 @@ def architecture(page, capture):
     page.click("#tr-run")
     page.wait_for_selector("#tr-architecture", timeout=60000)
     trial = page.locator("#tr-index").input_value()
+    page.click("#tr-pin")
+    expect(page.locator("#tr-inspect")).to_contain_text("Pinned")
     page.click("#tr-architecture")
     expect(page.locator("#arch-assumptions")).to_contain_text("Resolved")
     page.click("#arch-copy")
@@ -160,6 +163,74 @@ def architecture(page, capture):
     print("Architecture editing, full editor and trade inspection passed", flush=True)
 
 
+def decisions(page, capture):
+    page.click("#ask-network")
+    page.click("#m-run")
+    page.wait_for_selector("#m-design")
+    page.select_option("#m-design", "Baseline")
+    page.click("#m-pin")
+    expect(page.locator(".decision")).to_contain_text("Pinned baseline · Baseline")
+    page.click("#m-why")
+    expect(page.locator(".diagnostic").first).to_contain_text("UTC")
+    expect(page.locator(".diagnostic").first).to_contain_text("east_tracker")
+    capture("why")
+    page.click("#m-change0")
+    page.wait_for_selector("#arch-edit")
+    expect(page.locator("#arch-count,.arch-count").first).to_contain_text("experiment")
+    page.click("#arch-edit")
+    page.check('#fields input[value="east_tracker"]')
+    page.click("#submit")
+    expect(page.locator("#arch-ready")).to_contain_text("2 compatible pairs")
+    page.click("#m-run")
+    expect(page.locator("#m-impact")).to_contain_text("Improved", timeout=30000)
+    expect(page.locator("#m-impact")).to_contain_text("73.624")
+    expect(page.locator("#impact-highlight")).to_contain_text("73.624")
+    capture("impact")
+    page.locator(".decision summary").filter(has_text="Record this").click()
+    page.fill("#m-rationale", "Below 80 minutes")
+    page.click("#m-record")
+    expect(page.locator(".decision")).to_contain_text("Below 80 minutes")
+    with page.expect_download() as bundle:
+        page.click("#m-export")
+    page.click("#stage-home")
+    page.locator("#restore").set_input_files(bundle.value.path())
+    expect(page.locator(".decision")).to_contain_text("Below 80 minutes", timeout=20000)
+    expect(page.locator("#m-design")).to_have_value("Baseline experiment")
+    page.click("#stage-home")
+    print("Design experiment, diagnosis, effect and decision handoff passed", flush=True)
+
+
+def equipment(page, capture):
+    page.click("#ask-network")
+    page.wait_for_selector("#arch-tree", state="attached")
+    page.click("#stage-design")
+    page.click('[data-object="east"]')
+    page.click("#arch-publish")
+    page.fill('#fields [name="source"]', "Synthetic")
+    page.fill('#fields [name="applicability"]', "Ground site")
+    page.select_option('#fields [name="target"]', "team")
+    page.click("#submit")
+    expect(page.locator("#dialog-heading")).to_have_text("Equipment saved")
+    page.click("#submit")
+    page.click("#arch-library")
+    page.click("#eq-list [data-equipment]")
+    page.check("#eq-select")
+    page.click("#submit")
+    expect(page.locator("#dialog-heading")).to_have_text("Review equipment changes")
+    expect(page.locator("#fields")).to_contain_text("Minimum elevation (°)")
+    capture("equipment-preview")
+    page.click("#submit")
+    expect(page.locator("#arch-props")).to_contain_text("revision 1")
+    expect(page.locator(".arch-count").first).to_contain_text("2 of 4 sensors selected")
+    page.click("#arch-undo")
+    expect(page.locator(".arch-count").first).to_contain_text("1 of 3 sensors selected")
+    page.click("#stage-home")
+    page.click("#equipment-open")
+    expect(page.locator("#eq-list")).to_contain_text("team")
+    page.keyboard.press("Escape")
+    print("Shared equipment preview, selection, insertion and undo passed", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", type=Path, required=True)
@@ -168,6 +239,8 @@ def main():
     parser.add_argument("--zoom", action="store_true", help="Use 200% browser zoom")
     parser.add_argument("--capacity", type=Path, help="Directory from verification/roundtrip007.py")
     parser.add_argument("--architecture", action="store_true")
+    parser.add_argument("--decisions", action="store_true")
+    parser.add_argument("--equipment", action="store_true")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(exist_ok=True, parents=True)
@@ -176,6 +249,9 @@ def main():
         tempfile.TemporaryDirectory() as profile,
         sync_playwright() as pw,
     ):
+        share = Path(tmp) / "shared"
+        if args.equipment:
+            share.mkdir()
         server = subprocess.Popen(
             [
                 args.python.resolve(),
@@ -187,6 +263,7 @@ def main():
                 "--no-browser",
                 "--library",
                 tmp,
+                *(["--team-library", str(share)] if args.equipment else []),
                 "--enable-model",
                 "theatryx-example-processing",
             ],
@@ -215,7 +292,12 @@ def main():
                 page = browser.new_page(viewport=viewport)
             page.set_default_timeout(10000)
             errors = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
+
+            def report_error(exc):
+                print("Browser error", exc, flush=True)
+                errors.append(str(exc))
+
+            page.on("pageerror", report_error)
             page.route(
                 "**/*",
                 lambda r: (
@@ -242,6 +324,10 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
             page.wait_for_selector("#ask-network")
+            if args.equipment:
+                equipment(page, capture)
+            if args.decisions:
+                decisions(page, capture)
             if args.architecture:
                 architecture(page, capture)
             if args.capacity:
