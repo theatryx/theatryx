@@ -6,9 +6,41 @@ import math
 import subprocess
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+
+
+def capacity(page, root):
+    """Keep rapid selections and immediate re-export usable on the largest trial grid."""
+    page.set_default_timeout(60000)
+    errors = []
+    page.on("response", lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None)
+    original = json.loads((root / "verified.json").read_bytes())
+    for suffix in ("json", "zip"):
+        page.locator("#restore").set_input_files((root / ("verified." + suffix)).resolve())
+        page.wait_for_selector("#tr-sort0")
+        expect(page.locator("#tr-grid [data-pick]")).to_have_count(10)
+        page.click('#tr-grid [data-pick="9"]')
+        page.select_option("#tr-index", "999")
+        expect(page.locator("#tr-index")).to_have_value("999")
+        page.select_option("#tr-detail-replay", "full")
+        page.click("#tr-replay")
+        expect(page.locator("#m-body")).to_contain_text("trial 999 · full replay", timeout=60000)
+        page.click("#parent-trade")
+        expect(page.locator("#tr-index")).to_have_value("999", timeout=60000)
+        expect(page.locator("#work-context")).to_contain_text("verified")
+        with page.expect_download(timeout=90000) as handoff:
+            page.click("#tr-zip")
+        with zipfile.ZipFile(handoff.value.path()) as z:
+            t = json.loads(z.read("trade.json"))
+            assert len(t["trials"]) == 1000 and len(t["verification"]["rows"]) == 3000
+            assert t["fingerprint"] == original["fingerprint"]
+        assert not errors, errors
+        print(suffix, "trial 999 replay and ZIP export passed.", flush=True)
+        page.click("#stage-home")
+        page.wait_for_selector("#restore")
 
 
 def main():
@@ -17,6 +49,7 @@ def main():
     parser.add_argument("--channel", default="msedge")
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--zoom", action="store_true", help="Use 200% browser zoom")
+    parser.add_argument("--capacity", type=Path, help="Directory from verification/roundtrip007.py")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(exist_ok=True, parents=True)
@@ -91,6 +124,8 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
             page.wait_for_selector("#ask-network")
+            if args.capacity:
+                capacity(page, args.capacity)
             capture("home")
             page.press("#ask-network", "Enter")
             page.wait_for_selector("#m-question")

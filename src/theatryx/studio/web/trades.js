@@ -20,7 +20,20 @@ export function tradeWorkspace({api,show,bind,body,download,replay,message,work,
  let trial=null, refreshMatrix=null, chartRevision=0;
  const reasons=new Map();
  const call=(op,data={})=>api("mission/trade/"+op,{id:r?.id,...data});
- const data=provider=>call("data",{provider}).then(x=>x.rows);
+ // A snapshot is immutable. Share in-flight reads and reserve the other job slot
+ // for an immediate replay, export or reassessment, even on a large comparison.
+ const reads=new Map();
+ let readTail=Promise.resolve();
+ function data(provider){
+    const id=r.id,key=id+":"+provider;
+    if(!reads.has(key)){
+       const request=readTail.then(()=>api("mission/trade/data",{id,provider}))
+         .then(x=>x.rows).finally(()=>reads.delete(key));
+       reads.set(key,request);
+       readTail=request.then(()=>{},()=>{});
+    }
+    return reads.get(key);
+ }
  function top(title,step=""){
    show(title,b("tr-library","Trade library")+(st?b("tr-edit","Edit trade")+b("tr-definition","Save definition"):"")+(r?b("tr-zip","Evidence ZIP"):""));
    stage(({define:"Define",variables:"Design",preview:"Analyze",compare:"Compare",verify:"Verify",data:"Report"})[step]||"Define",st?st.base.name+(r?" · "+r.verification.status:""):title);
